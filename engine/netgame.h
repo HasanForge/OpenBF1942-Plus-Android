@@ -72,6 +72,7 @@ private:
         int32_t last = -1;          // the last action applied; -1 none yet
         Action prev;
         uint16_t control = 0;
+        bool hit = false;           // a shot of its hit someone since the last packet
         int team = 0;
     };
     struct Root { std::string tmpl; int count = 0; float pos[3] = {}, rot[3] = {}; };
@@ -133,6 +134,7 @@ public:
     int32_t applied = 0;                           // the last of our actions the server had applied
     size_t waiting() const { return unread_.size(); }  // actions sent and not yet applied
     uint32_t tick = 0;
+    size_t hits = 0;                               // times the server said a shot of ours hit someone
     size_t unknown = 0;                            // object updates about ids we were not told of, and orders to destroy what is gone
     std::string server_name;
 

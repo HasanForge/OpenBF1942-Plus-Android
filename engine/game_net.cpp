@@ -80,8 +80,8 @@ void Game::drive_human(Bot& b, size_t bi, float t, float step) {
         if (b.vseat == 0) phys.drive(v.id, in.throttle, in.yaw, in.pitch, in.roll);
         phys.look(v.id, in.look_x, in.look_y, b.vseat);
         if (in.fire || in.alt_fire) refresh_muzzles(v);
-        if (in.fire && fire_seat(v, static_cast<size_t>(b.vseat), b.team, t)) b.last_shot = t;
-        if (in.alt_fire) drop(v, v.seats[static_cast<size_t>(b.vseat)], t, b.team);
+        if (in.fire && fire_seat(v, static_cast<size_t>(b.vseat), b.team, t, in.number)) b.last_shot = t;
+        if (in.alt_fire) drop(v, v.seats[static_cast<size_t>(b.vseat)], t, b.team, in.number);
         Mat4 m = phys.transform(v.id);
         std::copy(m.m + 12, m.m + 15, b.pos);
         b.moving = false, b.fire_held = in.fire;
@@ -138,7 +138,7 @@ void Game::shoot(Bot& b, size_t bi) {
     float pos[3], vel[3];
     for (int i = 0; i < 3; ++i) pos[i] = b.pos[i] + d[i] * 0.6f, vel[i] = d[i] * b.weapon.velocity;
     pos[1] += b.posture == 2 ? 0.35f : b.posture == 1 ? 1.0f : 1.5f;  // eye_height()
-    deviate(vel, b.dev.total, rng);
+    deviate(vel, b.dev.total, rng, b.in.number > 0 ? b.in.number - 1 : b.in.number);
     b.dev.shot(b.weapon);
     const int id = fire(b.weapon, pos, vel, -1, b.ch, b.team);
     if (id >= 0 && b.weapon.bounce && b.weapon.ttl > 60) placed.push_back({id, b.weapon.near, static_cast<int>(bi), b.weapon.radius, now});

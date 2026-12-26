@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-26 — Shots go where the original shows them (E2)
+
+- The maintainer tried Midway again: ship at the shore, binoculars and the scout's camera are right, but hits were not shown and tanks seemed to aim wrong. We never told the client of a hit (a flag in the control object state); our shells lacked the 1.4 m/s upwards the original gives a tank's, so at 100 m they fell 1.4 m below what the client drew; every projectile had full gravity (a bazooka's rocket has 0.2); and the spread was random where the original takes it from the number of the player's action, the same on both sides.
+- All four follow the original's code now; its table of seeds is `rand()` from `srand(1)`, so nothing of the game is copied. Not yet tried with the original client.
+- Both sweeps clean, 78 of 78; the net one now also counts the hits told to clients. Next: the maintainer tries the mark, a tank and a rifle. Our own window draws no mark yet, and only one barrel of several fires.
+
 ## 2026-12-26 — Scouts place the artillery's camera (E2)
 
 - A click with binoculars now places the original's camera on `obf_server`: a projectile object 30 m over the scout, looking at the spot, for 2 minutes. By the client's code that is all it needs to list it for artillery crews; not tried with it yet.

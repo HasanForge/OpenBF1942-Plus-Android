@@ -1,6 +1,6 @@
 # Weapons and damage
 
-Status: **damage formula checked against the retail tables' own comments and known behaviour; projectile flight unverified.** Implementation: `engine/damage.*`, `engine/physics.cpp` (projectiles, armour), `engine/game.cpp` (firing, hit points, wrecks).
+Status: **damage formula checked against the retail tables' own comments and known behaviour; projectile flight read in the original's code (Mac client and Linux server), not compared with a flight recorded there.** Implementation: `engine/damage.*`, `engine/physics.cpp` (projectiles, armour), `engine/game.cpp` (firing, hit points, wrecks).
 
 ## Weapons
 
@@ -31,7 +31,16 @@ Zoom (`HandFireArms`): `zoomFov` is the view's vertical field of view zoomed (ra
 
 `Projectile`: `material` (hit), `material2` (explosion; the damage file calls it splash damage), `timeToLive CRD_NONE/<s>/…`, `damageType`.
 
-The engine fires a vehicle's first `FireArms` with a projectile from that part's posed transform (turret and gun pitch included), along its local +z. Projectiles fly with full gravity and no drag (unverified).
+The engine fires a vehicle's first `FireArms` with a projectile from that part's posed transform (turret and gun pitch included), along its local +z, from its `projectilePosition`.
+
+Flight (Mac client `FireArms::fireBarrel` and `PointPhysicsNode::updatePhysics`, the first the same in the Linux server; implemented):
+
+- Gravity is × the projectile's `gravityModifier` (default 1): 0 for bullets and aircraft guns, 0.2 bazooka and Panzerschreck, 0.5 Panzer IV and Chi-Ha, 1 Sherman, T-34, Tiger and ships' guns.
+- Each step of 1/30 s is four quarters that add speed, then position, and gravity set in one step acts from the next: the shot drops as if gravity began 0.875 steps after it left.
+- `addRootSpeed` (default 1; hand weapons set 0): the shot keeps the speed of the vehicle and gets 2 steps of gravity upwards (0.98 m/s). A soldier's resting body does carry those two steps downwards, a tank's does not (**checked** on the 2026-11-13 recording: a T-34 and a Panzer IV standing still have 0), so its shells rise by them. With the point above, a Sherman's shell (100 m/s) flies 1.4 m higher at 100 m than plain ballistics say; ours did not until 2026-12-26 and fell short of where the original client showed them.
+- Drag: only with the projectile's `drag` (bombs 0.08 at 250 kg, torpedoes, Katyusha rockets 1.0 at 20 kg): × π × bounding radius² / mass. Not implemented. Nor are the numbered barrels of `addFireArmsPosition`: we fire one shot from the part's middle, the original one from each or in turn (`setAsynchronyFire`).
+
+Told of hits: a **direct** hit that does damage marks the shooter's crosshair, on a soldier or on a vehicle that has a team (somebody's crew); a blast alone does not (`GameServer::giveDamage`, `game.serverHitIndication`, retail 1; how it travels: [network.md](network.md)). Our own window does not draw the mark yet.
 
 Vehicle guns carry `magSize` / `numOfMag` like hand weapons (Sherman cannon 30 × 1, coaxial MG 400 × 1, B-17 bombs 8 × 10, Elco torpedoes 2 × 5; `magSize -1`: unlimited, ship and AA guns). Each seat keeps its own rounds; with more magazines it reloads on empty, with one it stays empty until a depot that `workOnVehicles` and stocks its `ammoType` puts rounds back at the depot's rate (airfield depots: guns 100, bombs 4; vehicle depots and repair pads: type 0 at 10–20). `autoReload`, the overheat values (`heatAddWhenFire`, `timeDelayOnOverheat`) and the depots' `addVehicleType` repairs are not read.
 
@@ -76,7 +85,7 @@ Deviation (the dedicated server's `HandFireArms::updateDeviation`, `FireArms::fi
 | Turning | `setTurnDev max y x decay` | the same, from the mouse-look inputs × their size; not implemented (input scale unread; 2 of 14 retail weapons set it) |
 | Air | `setMiscDev max add decay` | the same, while airborne (unverified: the server's flag is a soldier state bit) |
 
-m is `setDevMod stand crouch lie` for the soldier's pose (BAR 1.0, 0.85, 0.5); every value defaults to 0 and m to 1. On firing, the velocity gains the barrel's right and up axes × velocity / 100 × a uniform value in [−total, total] each (the 100 is the Mac client's constant). BAR: 0.75 standing still (0.43°), 4.25 after a burst (2.4°). Vehicle weapons (`FireArms::updateDeviation`) have only the shot part and the base (16 bf1942 templates set a base, 10 a shot part: Browning 0.7 0.3 0.048 and 0.5, coaxial guns 1.9 0.26 0.05 and 0.75); the same for the alternate weapon (per 30 Hz tick as for hand weapons: the caller was not read). Bots add their aim error (below) on top; the AI's own deviation (`setAIDeviation`, `aiSettings.setBotSkill`) is not read.
+m is `setDevMod stand crouch lie` for the soldier's pose (BAR 1.0, 0.85, 0.5); every value defaults to 0 and m to 1. On firing, the velocity gains the barrel's right and up axes × velocity / 100 × a uniform value in [−total, total] each (the 100 is the Mac client's constant). It is no random value: the seed is *i* + table[*i*], *i* the number of the player's action (+ the barrel's number, −1 without numbered barrels) & 1023, for the right axis *i* ± 512; the table is `rand()` of Microsoft's C library from `srand(1)` (all 1,024 entries **checked** in the retail client), and two multiplications (24112, 26143) modulo 2³¹ − 1 follow. So the client draws the shot the server fires. `obf_server` does the same for people (`shot_spread`); bots' shots stay random. BAR: 0.75 standing still (0.43°), 4.25 after a burst (2.4°). Vehicle weapons (`FireArms::updateDeviation`) have only the shot part and the base (16 bf1942 templates set a base, 10 a shot part: Browning 0.7 0.3 0.048 and 0.5, coaxial guns 1.9 0.26 0.05 and 0.75); the same for the alternate weapon (per 30 Hz tick as for hand weapons: the caller was not read). Bots add their aim error (below) on top; the AI's own deviation (`setAIDeviation`, `aiSettings.setBotSkill`) is not read.
 
 Friendly fire (the dedicated server's `GameServer::calcDamage`): damage to the shooter's own team is scaled, not dropped. The ratio is the target's: a soldier, or a vehicle with a crew of that team (an empty vehicle takes full damage); direct hits use `game.serverSoldierFriendlyFire` / `serverVehicleFriendlyFire`, splash the `...OnSplash` pair, each a percent clamped to 0–200 % (`setSoldierFFRatio`; the retail `ServerSettings.con` says 100 for all four; without settings the server's own defaults are 30 % and 80 % direct, 100 % splash). The shooter's own hits count as his team's. `--friendly-fire <percent>` sets all four at once here. `serverKickBack` (damage returned to the shooter, retail 0) and `serverTKPunishMode` are not implemented.
 

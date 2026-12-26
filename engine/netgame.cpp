@@ -543,7 +543,8 @@ void GameServer::actions() {
         const bool on_foot = places_[static_cast<size_t>(p.who)].veh < 0;
         for (int n = p.actions.size() > 4 ? 2 : 1; n > 0 && !p.actions.empty(); --n) {
             float turn, up;
-            const GameInput in = from_action(p.actions.front().second, p.prev, on_foot, turn, up);
+            GameInput in = from_action(p.actions.front().second, p.prev, on_foot, turn, up);
+            in.number = p.actions.front().first;
             game_->human_input(p.who, in, turn, up);
             p.last = p.actions.front().first, p.prev = p.actions.front().second;
             p.actions.pop_front();
@@ -559,6 +560,8 @@ void GameServer::update() {
     };
     const std::vector<VehicleState> vehicles = game_->vehicle_states();
     std::vector<SoldierState> soldiers = game_->soldier_states();
+    for (int who : game_->take_marks())
+        for (Peer& p : peers_) p.hit |= p.who == who;
     for (const Game::Struck& h : game_->take_struck())
         for (Peer& p : peers_)
             if (p.who == h.who) put(p, make(kHitFromPos, {static_cast<uint32_t>(h.side), static_cast<uint32_t>(std::lround(h.share * 255))}));
@@ -784,7 +787,7 @@ void GameServer::send(Server& link, Peer& p, const std::vector<SoldierState>& so
         if (p.last >= 0 && (control == player_camera(p.who) || (here != p.seen.end() && here->second.ready))) {
             Control& c = g.control;
             g.has_control = true;
-            c.input = p.last, c.id = control, c.position = {s.pos[0], s.pos[1] + kAboveFeet, s.pos[2]};
+            c.input = p.last, c.flag = std::exchange(p.hit, false), c.id = control, c.position = {s.pos[0], s.pos[1] + kAboveFeet, s.pos[2]};
             c.states = things_.at(control).o.states;
             if (control == player_camera(p.who)) c.position = c.states[0].position;
             for (size_t i = 0; i < c.states.size(); ++i) {
@@ -1005,6 +1008,7 @@ void GameClient::receive(const Event& e) {
     }
     if (!d.ghosts.has_control) return;
     const Control& c = d.ghosts.control;
+    hits += c.flag;
     if (c.whole) {
         Object& o = things_.at(c.id).o;
         if (!c.delta) o.baselines[c.baseline] = c.states;

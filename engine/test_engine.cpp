@@ -974,6 +974,30 @@ int main() {
         std::vector<float> live;
         phys.projectiles(live);
         assert(live.size() == 6);  // the shot from inside is still flying
+        {  // a tank's shell and a rocket against the original's own steps (PointPhysicsNode::updatePhysics, 30 a second)
+            WeaponDef shell, rocket;
+            rocket.gravity = 0.2f, rocket.root_speed = false;
+            for (const WeaponDef* w : {&shell, &rocket}) {
+                float at[3] = {0, 300, 0}, go[3] = {100, shot_lift(*w, w == &shell), 0}, now_at[3];
+                const int id = phys.fire(at, go, 0, -1, 5, -1, -1, 0, 0, false, w->gravity);
+                float y = 300, vy = w == &shell ? 2 * kGravity / 30 : 0, a = 0;
+                for (int i = 1; i <= 60; ++i) {
+                    for (int q = 0; q < 4; ++q) vy += a / 120, y += vy / 120;
+                    a = -w->gravity * kGravity;
+                    phys.step(1.0f / 30);
+                    assert(phys.shot_position(id, now_at) && std::fabs(now_at[1] - y) < 0.01f);
+                }
+                assert(std::fabs(now_at[0] - 200) < 0.1f && (w == &shell ? y < 274 && y > 273 : y < 295 && y > 294));
+                phys.explode(id), phys.step(1.0f / 60), phys.take_hits();
+            }
+            // The spread by the action's number: seeds 41 and 18467 of the table, the second axis half a table on
+            float across, up, again, up2, sum = 0, most = 0;
+            shot_spread(0, across, up), shot_spread(1024, again, up2);
+            assert(across == again && up == up2);
+            assert(std::fabs(up - (static_cast<float>((41ull * 630360016 % 0x7fffffff >> 7 | 1) + 1) / 8388608 - 1)) < 1e-6f);
+            for (int i = 0; i < 1024; ++i) shot_spread(i, across, up), sum += across + up, most = std::max({most, std::fabs(across), std::fabs(up)});
+            assert(std::fabs(sum / 2048) < 0.05f && most > 0.98f && most <= 1);
+        }
         float high[3] = {20, 40, 20}, still[3] = {0, 0, 0};
         phys.fire(high, still, 70, 205, 0.5f, -1, -1, 2, 15);  // a grenade: its fuse runs out in the air
         phys.fire(high, still, 220, -1, 0.5f);                  // a bullet without radius: just gone

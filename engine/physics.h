@@ -74,6 +74,10 @@ struct WeaponDef {
     std::string name;                   // lower-case FireArms template: its drawn part is the muzzle
     float velocity = 0, interval = 0.1f;  // velocity (m/s); 1 / roundOfFire (rounds per second: Sherman 0.35, MG42 15)
     float ttl = 10;                     // projectile timeToLive
+    float gravity = 1;                  // projectile gravityModifier: x the world gravity (bullets 0, a bazooka's rocket 0.2)
+    float from[3] = {};                 // projectilePosition: where the shot leaves, on the weapon
+    bool root_speed = true;             // addRootSpeed: the shot keeps the speed of what carries the weapon
+    bool barrels = false;               // addFireArmsPosition: numbered barrels (shot_spread counts by them)
     int material = 0, material2 = -1;   // projectile hit and explosion materials (damage table)
     int item = 0;                       // itemIndex: the number key that takes it in hand
     int mag_size = 0, mags = 0;         // magSize, numOfMag (0: unlimited)
@@ -227,7 +231,7 @@ public:
     // Returns the shot's id. bounce (dieAfterColl 0): bounces off whatever it meets and comes to rest, until its
     // time runs out or explode(); no hit on contact.
     int fire(const float pos[3], const float vel[3], int material, int material2, float ttl, int ignore_vehicle = -1,
-             int ignore_character = -1, int tag = 0, float radius = 0, bool bounce = false);
+             int ignore_character = -1, int tag = 0, float radius = 0, bool bounce = false, float gravity = 1);
     bool shot_position(int id, float out[3]) const;  // false once it is gone
     void explode(int id);                            // ends it at the next step (a hit there if it has a radius)
     std::vector<Hit> take_hits();                       // since the last call

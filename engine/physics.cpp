@@ -337,6 +337,9 @@ WeaponDef weapon_def(const Con& con, const std::string& name) {
     for (auto& [k, a] : t->props) {
         if (a.empty()) continue;
         if (k == "projectiletemplate") proj = a[0];
+        else if (k == "projectileposition") parse_vec3(a[0], wd.from);
+        else if (k == "addrootspeed") wd.root_speed = std::atoi(a[0].c_str()) != 0;
+        else if (k == "addfirearmsposition") wd.barrels = true;
         else if (k == "velocity") wd.velocity = num(a);
         else if (k == "zoomfov") wd.zoom_fov = std::clamp(num(a), 0.0f, 1.0f);
         else if (k == "unzoombetweenfiretime") wd.unzoom = std::max(0.0f, num(a));
@@ -386,6 +389,7 @@ WeaponDef weapon_def(const Con& con, const std::string& name) {
         if (a.empty()) continue;
         if (k == "material") wd.material = std::atoi(a[0].c_str());
         else if (k == "material2") wd.material2 = std::atoi(a[0].c_str());
+        else if (k == "gravitymodifier") wd.gravity = std::clamp(num(a), -10.0f, 10.0f);
         else if (k == "radius") wd.radius = std::clamp(num(a), 0.0f, 100.0f);
         else if (k == "dieaftercoll") die_after = std::atoi(a[0].c_str()) != 0;
         else if (k == "hascollisioneffect") collision_effect = std::atoi(a[0].c_str()) != 0;
@@ -566,6 +570,7 @@ struct Physics::Impl {
         float radius;
         bool bounce;
         int id;
+        float gravity;
         bool resting = false;
     };
     int next_shot = 1;
@@ -1214,13 +1219,13 @@ int Physics::Impl::armor(const Vehicle& v, RVec3 from, Vec3 dir) const {
     return mat;
 }
 
-// shortcut: no drag, full gravity; shots stop at the first contact (grenades do not bounce).
+// shortcut: no drag (retail: bombs, torpedoes and Katyusha rockets have some; needed once their flight is compared)
 void Physics::Impl::projectiles() {
     Vec3 g = sys.GetGravity();
     for (size_t i = 0; i < shots.size();) {
         Shot& s = shots[i];
         s.ttl -= kStep;
-        Vec3 v1 = s.v + g * kStep, step = (s.v + v1) * (0.5f * kStep);
+        Vec3 v1 = s.v + g * (s.gravity * kStep), step = (s.v + v1) * (0.5f * kStep);
         bool done = s.ttl <= 0;
         if (!done && s.resting) {
             ++i;
@@ -1295,13 +1300,13 @@ void Physics::Impl::projectiles() {
 }
 
 int Physics::fire(const float pos[3], const float vel[3], int material, int material2, float ttl, int ignore_vehicle,
-                  int ignore_character, int tag, float radius, bool bounce) {
+                  int ignore_character, int tag, float radius, bool bounce, float gravity) {
     for (int k = 0; k < 3; ++k)
         if (!std::isfinite(pos[k]) || !std::isfinite(vel[k])) return -1;
     int id = p_->next_shot++;
     // Lifetimes up to 6 minutes: mines (360 s) and explosive packs (240 s) wait that long.
     p_->shots.push_back({Vec3(pos[0], pos[1], pos[2]), Vec3(vel[0], vel[1], vel[2]), material, material2, ignore_vehicle,
-                         ignore_character, std::clamp(ttl, 0.0f, 360.0f), tag, std::max(0.0f, radius), bounce, id});
+                         ignore_character, std::clamp(ttl, 0.0f, 360.0f), tag, std::max(0.0f, radius), bounce, id, gravity});
     return id;
 }
 

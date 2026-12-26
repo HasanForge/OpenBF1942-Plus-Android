@@ -268,9 +268,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
     } else {
         check(0, "a game to show", 0, 1, 0);
     }
-    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu\n",
+    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu; hits told %zu\n",
                 level.c_str(), seconds, loss * 100, wrong, seen ? off / static_cast<double>(seen) : 0.0, worst, seen, packets,
-                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size());
+                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size(), sides[0]->view.hits + sides[1]->view.hits);
     return wrong ? 1 : 0;
 }
 

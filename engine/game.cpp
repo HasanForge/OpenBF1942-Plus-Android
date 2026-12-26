@@ -592,11 +592,11 @@ void Game::kill_line(const Killer* k, const std::string& victim) {
 }
 
 int Game::fire(const WeaponDef& w, const float pos[3], const float vel_in[3], int ignore_vehicle, int ignore_character, int tag) {
-    // Fired from a vehicle: the shot keeps the vehicle's velocity (bombs have velocity 0). shortcut: unverified.
     float vel[3] = {vel_in[0], vel_in[1], vel_in[2]}, carried[3] = {};
-    if (ignore_vehicle >= 0) phys.velocity(ignore_vehicle, carried);
+    if (ignore_vehicle >= 0 && w.root_speed) phys.velocity(ignore_vehicle, carried);
     for (int i = 0; i < 3; ++i) vel[i] += carried[i];
-    int id = phys.fire(pos, vel, w.material, w.material2, w.ttl, ignore_vehicle, ignore_character, tag, w.radius, w.bounce);
+    vel[1] += shot_lift(w, ignore_vehicle >= 0);
+    int id = phys.fire(pos, vel, w.material, w.material2, w.ttl, ignore_vehicle, ignore_character, tag, w.radius, w.bounce, w.gravity);
     if (w.tracer_every > 0 && ++tracer_rounds_[w.name] % w.tracer_every == 0) tracers_.insert(id);
     {  // who fired it, for the kill message: a soldier by its character, a vehicle's weapon by the seat holding it
         Killer k;
@@ -1139,17 +1139,49 @@ float Deviation::update(const WeaponDef& w, int pose, bool forward, bool side, b
     return total = fire + w.min_dev + speed + turn + misc;
 }
 
+// The spread of a shot, by the action it was fired with: FireArms::fireBarrel takes a seed from a table by the action's
+// number (plus the barrel's; -1 for a weapon without numbered ones), so client and server send it the same way. The
+// table's 1,024 entries are rand() of Microsoft's C library from srand(1), checked against the retail client; the word
+// after it, which 0x200 reads, is 100 there.
+void shot_spread(int number, float& across, float& up) {
+    static const std::vector<uint32_t> seeds = [] {
+        std::vector<uint32_t> t(1025, 100);
+        uint32_t s = 1;
+        for (size_t i = 0; i < 1024; ++i) s = s * 214013u + 2531011u, t[i] = s >> 16 & 0x7fff;
+        return t;
+    }();
+    const auto unit = [&](uint32_t i) {
+        const uint64_t x = uint64_t{(i + seeds[i]) & 0x7fffffff} * 24112 % 0x7fffffff * 26143 % 0x7fffffff;
+        return static_cast<float>((x >> 7 | 1) + 1) / 16777216.0f * 2 - 1;
+    };
+    const uint32_t i = static_cast<uint32_t>(number) & 0x3ff;
+    up = unit(i), across = unit(i + 0x200 > 0x400 ? i - 0x200 : i + 0x200);
+}
+
+// The original's shots drop later than their velocity says. A point (PointPhysicsNode) flies its first step of 1/30 s
+// without gravity and the rest in quarters: as if gravity began 0.875 steps late. From a vehicle fireBarrel also takes
+// two steps of gravity off the speed it passes on.
+float shot_lift(const WeaponDef& w, bool aboard) {
+    return kGravity / 30 * ((w.bounce ? 0 : 0.875f * w.gravity) + (aboard && w.root_speed ? 2 : 0));
+}
+
 // FireArms::fireBarrel: the velocity gains the barrel's right and up axes x velocity / 100 x a uniform in
 // [-dev, dev] each, so dev is in cm per metre (its 100: the Mac client's constant).
-void deviate(float vel[3], float dev, std::mt19937& rng) {
+void deviate(float vel[3], float dev, std::mt19937& rng, int number) {
     if (!(dev > 0)) return;
     float s = std::sqrt(vel[0] * vel[0] + vel[2] * vel[2]), v = std::sqrt(s * s + vel[1] * vel[1]);
     if (!(v > 1e-6f)) return;
     float f[3] = {vel[0] / v, vel[1] / v, vel[2] / v};
     float r[3] = {s > 1e-6f ? vel[2] / s : 1.0f, 0, s > 1e-6f ? -vel[0] / s : 0.0f};  // horizontal, across the shot
     float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]};
-    std::uniform_real_distribution<float> du(-dev, dev);
-    float a = du(rng) / 100 * v, b = du(rng) / 100 * v;
+    float a, b;
+    if (number >= 0) {
+        shot_spread(number, a, b);
+    } else {
+        std::uniform_real_distribution<float> du(-1, 1);
+        a = du(rng), b = du(rng);
+    }
+    a *= dev / 100 * v, b *= dev / 100 * v;
     for (int i = 0; i < 3; ++i) vel[i] += r[i] * a + u[i] * b;
 }
 
@@ -1257,7 +1289,7 @@ void Game::fire_alt(float t) {
     drop(v, st, t, team);
 }
 
-bool Game::drop(Veh& v, Seat& st, float t, int tm) {
+bool Game::drop(Veh& v, Seat& st, float t, int tm, int number) {
     const WeaponDef& w = st.alt;
     if (v.wrecked || w.name.empty() || t < st.next_alt || !st.alt_ammo.take(t)) return false;
     st.next_alt = t + w.interval;
@@ -1266,14 +1298,14 @@ bool Game::drop(Veh& v, Seat& st, float t, int tm) {
     float pos[3] = {m.m[12], m.m[13], m.m[14]}, vel[3] = {};
     if (l > 1e-6f)
         for (int i = 0; i < 3; ++i) vel[i] = d[i] / l * w.velocity;
-    deviate(vel, st.alt_dev.total, rng);
+    deviate(vel, st.alt_dev.total, rng, number > 0 && !w.barrels ? number - 1 : number);
     st.alt_dev.shot(w);
     fire(w, pos, vel, v.id, -1, tm);
     sounds.push_back({w.name, {pos[0], pos[1], pos[2]}, 100000 + 16 * v.id + static_cast<int>(&st - v.seats.data())});
     return true;
 }
 
-bool Game::fire_seat(Veh& v, size_t s, int tm, float t) {
+bool Game::fire_seat(Veh& v, size_t s, int tm, float t, int number) {
     Seat& st = v.seats[s];
     const WeaponDef& w = st.weapon;
     if (v.wrecked || w.name.empty() || t < st.next_fire || !st.ammo.take(t)) return false;
@@ -1282,8 +1314,8 @@ bool Game::fire_seat(Veh& v, size_t s, int tm, float t) {
     float d[3] = {m.m[8], m.m[9], m.m[10]}, l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (!(l > 1e-6f)) return false;
     float pos[3], vel[3];
-    for (int i = 0; i < 3; ++i) d[i] /= l, pos[i] = m.m[12 + i] + d[i] * (st.has_muzzle ? 1.0f : v.len), vel[i] = d[i] * w.velocity;
-    deviate(vel, st.dev.total, rng);
+    for (int i = 0; i < 3; ++i) d[i] /= l, pos[i] = m.m[12 + i] + (st.has_muzzle ? m.m[i] * w.from[0] + m.m[4 + i] * w.from[1] + m.m[8 + i] * w.from[2] : d[i] * v.len), vel[i] = d[i] * w.velocity;
+    deviate(vel, st.dev.total, rng, number > 0 && !w.barrels ? number - 1 : number);
     st.dev.shot(w);
     fire(w, pos, vel, v.id, -1, tm);
     effect(w.muzzle, pos, d, false);
@@ -1649,6 +1681,11 @@ void Game::apply_hits() {
         const Killer* k = who == killers_.end() ? nullptr : &who->second;
         // A shot comes from who fired it, a blast from where it went off
         const float* shooter = k && k->who >= 0 ? bots[static_cast<size_t>(k->who)].pos : h.pos;
+        // Who shot is told of a direct hit, by a mark on the crosshair: not of a blast, nor of a vehicle nobody has
+        // (the original's GameServer::giveDamage)
+        auto mark = [&](float d) {
+            if (!opt.client && d > 0.01f && k && k->who >= 0 && bots[static_cast<size_t>(k->who)].human) marks_.push_back(k->who);
+        };
         auto direct = [&](int target) {
             return damage.damage(h.material, target) + (h.material2 >= 0 && !splash ? damage.damage(h.material2, target) : 0.0f);
         };
@@ -1663,12 +1700,15 @@ void Game::apply_hits() {
             for (Bot& b : bots)
                 if (b.ch == h.character && !b.dead) {
                     float hh = h.height * 1.8f / body_height(b.posture);  // as if standing
-                    hurt(b, direct(hh > 1.45f ? 40 : hh > 0.85f ? 41 : 42) * ff(h.tag, b.team), h.tag, k, shooter);
+                    const float d = direct(hh > 1.45f ? 40 : hh > 0.85f ? 41 : 42);
+                    mark(d);
+                    hurt(b, d * ff(h.tag, b.team), h.tag, k, shooter);
                 }
         } else if (h.vehicle >= 0) {
             for (size_t i = 0; i < vehicles.size(); ++i)
                 if (vehicles[i].id == h.vehicle && !vehicles[i].wrecked) {
                     int target = h.armor >= 0 ? h.armor : vehicles[i].material;
+                    if (vehicles[i].team) mark(direct(target));
                     hurt_vehicle(i, direct(target) * ff(h.tag, vehicles[i].team), target, h.tag, k, shooter);
                 }
         }
@@ -1916,7 +1956,7 @@ void Game::crew(Bot& b, float t, float step, const float* target, int target_veh
         float dist = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
         if (dist > 1 && fl > 1e-4f) {
             float tof = dist / std::max(st.weapon.velocity, 1.0f);
-            d[1] += 0.5f * kGravity * tof * tof;  // lead the drop
+            d[1] += 0.5f * kGravity * st.weapon.gravity * tof * tof - shot_lift(st.weapon, true) * tof;  // lead the drop
             float yaw_err = std::remainder(std::atan2(d[0], d[2]) - std::atan2(f[0], f[2]), 6.2831853f) * 57.29578f;
             float pitch_err = (std::atan2(d[1], std::sqrt(d[0] * d[0] + d[2] * d[2])) - std::asin(std::clamp(f[1] / fl, -1.0f, 1.0f))) * 57.29578f;
             // Mouse right turns right, mouse down lowers the gun (the player's mapping).

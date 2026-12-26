@@ -73,6 +73,7 @@ struct GameInput {
     bool view = false;      // pressed this frame: first / third person
     int radio = -1;         // F1..F8 pressed this frame (0-based): radio menu, then message
     int seat = -1;          // number key in a vehicle: move to that seat (0-based)
+    int number = -1;        // of the client's action, which its shots' spread goes by; -1 none
 };
 
 // Networked play: what a server's game shows of a soldier and of a vehicle (engine/netgame.* carries them).
@@ -177,7 +178,11 @@ struct Shown {
 // the one of that name, the n-th for the n-th. The driver's is 0 in both. -1: not there.
 int same_seat(const std::vector<std::string>& from, int i, const std::vector<std::string>& to);
 
-void deviate(float vel[3], float dev, std::mt19937& rng);  // a shot's velocity off its line, dev in cm per metre
+// A shot's velocity off its line, dev in cm per metre: at random, or as the original's client draws the shot of that
+// action (number >= 0)
+void deviate(float vel[3], float dev, std::mt19937& rng, int number = -1);
+void shot_spread(int number, float& across, float& up);  // [-1, 1] each
+float shot_lift(const WeaponDef& w, bool aboard);        // m/s upwards a shot gets on top of its velocity
 
 struct Camera {
     float x = -1, y = 0, z = 0, yaw = 0.6f, pitch = -0.5f;  // x < 0: not set (default corner)
@@ -215,6 +220,7 @@ public:
     // own key, and when the last pack is gone (the original's BFSoldier::handleMessage).
     static size_t charge_slot(const std::vector<std::pair<WeaponDef, Ammo>>& kit, size_t slot, const Ammo& ammo, bool alt, int key);
     struct Struck { int who, side; float share; };  // a person hit (index), from where (hit_side), the part of all hit points
+    std::vector<int> take_marks() { return std::exchange(marks_, {}); }  // people whose shots hit someone since the last call
     std::vector<Struck> take_struck() { return std::exchange(struck_, {}); }  // since the last call
     // What artillery crews see through: placed with binoculars, one for each person, for 2 minutes
     struct ScoutCamera { int number = 0, team = 0; float until = 0; std::string tmpl; Mat4 at; float target[3] = {}; };
@@ -468,13 +474,14 @@ private:
     void shoot(Bot& b, size_t bi);                          // one round of the weapon in hand, where it looks
     void equip(Bot& b);                                     // its kit's weapons, full
     std::vector<Struck> struck_;
+    std::vector<int> marks_;
     std::map<int, ScoutCamera> scout_cameras_;
     int scout_camera_ = 0;                                  // the number of the last one
     void place_scout_camera(const Bot& b, size_t bi);
     void arm(Bot& b, size_t slot);                          // a person's weapon in hand
     void drive_human(Bot& b, size_t bi, float t, float step);
     void enter(Bot& b, size_t bi);
-    bool fire_seat(Veh& v, size_t s, int tm, float t);      // the seat's weapon, if ready
+    bool fire_seat(Veh& v, size_t s, int tm, float t, int number = -1);      // the seat's weapon, if ready
     void soldier_view(const Bot& b, SoldierView& v) const;  // its animation states and the weapon they hold
     int vehicle_at(const float p[3]) const;                 // the one to get into from there; -1
 
@@ -573,7 +580,7 @@ private:
     void crew(Bot& b, float t, float step, const float* target, int target_veh);
     void leave(Bot& b);
     void fire_alt(float t);                         // the player's alternate trigger
-    bool drop(Veh& v, Seat& st, float t, int tm);   // the seat's alternate weapon (a bomb), if ready
+    bool drop(Veh& v, Seat& st, float t, int tm, int number = -1);   // the seat's alternate weapon (a bomb), if ready
     void fly(Bot& b, float t, const float* target);
     int want_plane(size_t vi) const;  // the bot walking to that aircraft, or -1
     bool runway_clear(size_t vi) const;  // nothing parked straight ahead of that aircraft

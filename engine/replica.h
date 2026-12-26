@@ -119,7 +119,7 @@ struct Ghost {
 
 struct Control {  // the state of what the player controls
     int32_t input = 0;       // the last action applied
-    bool flag = false;
+    bool flag = false;       // a shot of the player's hit someone: the client marks its crosshair
     Vec position{};          // the reference of every position in the packet
     uint16_t id = 0;
     bool delta = false;      // sent as positions and velocities against the last whole state with this number:
