@@ -323,7 +323,7 @@ void Game::show(const Shown& s) {
         for (Seat& st : vehicles[i].seats) st.who = -2;
         if (used[i]) continue;
         const float still[3] = {};
-        phys.set_motion(vehicles[i].id, translate(0, -9000, 0), still, still);  // the server has none now: out of sight
+        phys.set_motion(vehicles[i].id, translate(500.0f * static_cast<float>(i), -9000, 0), still, still);  // the server has none now: out of sight, apart: hidden ships in one place would collide all the time
     }
     // Soldiers: ours is the player, the others take places of their team
     for (auto i = shown_places_.begin(); i != shown_places_.end();) {

@@ -721,7 +721,12 @@ int main() {
         hm.n = 32, hm.y_scale = 1, hm.h.assign(32 * 32, 0);
         Physics phys(hm, 4096, 30);
         VehicleDef boat;
-        boat.mass = 30000, boat.drag = 0.488f, boat.ship = true, boat.thrust = 1.25f;
+        boat.mass = 30000, boat.drag = 0.488f, boat.ship = true;
+        boat.box[0] = 3.4f, boat.box[1] = 3, boat.box[2] = 11.06f, boat.keel = {0, 0.44f, 0};  // the LCVP's
+        PropDef screw;
+        screw.torque = 5, screw.differential = 2.2f, screw.fade = 120, screw.low = -0.8f, screw.ship = true;
+        screw.pos[1] = -1.25f, screw.pos[2] = -3.5f;
+        boat.props.push_back(screw);
         for (int i = 0; i < 8; ++i) boat.hull.insert(boat.hull.end(), {i & 1 ? 1.8f : -1.8f, i & 2 ? 3.0f : -0.2f, i & 4 ? 5.0f : -5.0f});
         for (int i = 0; i < 4; ++i) {
             FloatDef f;
@@ -731,6 +736,7 @@ int main() {
         for (float z : {4.5f, -4.5f}) {  // water rudders, as the LCVP's
             WingDef w;
             w.pos[2] = z, w.normal[0] = 1, w.normal[1] = 0, w.flap = 2, w.input = 3, w.sign = z > 0 ? -1.0f : 1.0f;
+            w.range = 9, w.lo = -9, w.hi = 9, w.rate = 2;
             boat.wings.push_back(w);
         }
         int b = phys.add_vehicle(boat, translate(2048, 31, 2048));
@@ -743,6 +749,16 @@ int main() {
         phys.drive(b, 1, 1);
         for (int i = 0; i < 120; ++i) phys.step(1.0f / 60);
         assert(phys.transform(b).m[8] > 0.05f);  // yaw +1: bow towards +x
+        phys.drive(b, 1, 0);
+        for (int i = 0; i < 1200; ++i) phys.step(1.0f / 60);
+        assert(phys.speed(b) > 15 && phys.speed(b) < 17.5f);  // an LCVP on an original server: 16.3 m/s
+        phys.drive(b, -1, 0);
+        for (int i = 0; i < 1200; ++i) phys.step(1.0f / 60);
+        phys.drive(b, -1, 1);
+        for (int i = 0; i < 120; ++i) phys.step(1.0f / 60);
+        float w[3];
+        phys.spin(b, w);
+        assert(w[1] < -0.1f);  // astern the rudder works the other way
     }
 
     // Postures: a shot at chest height passes over a prone soldier and hits a standing one.

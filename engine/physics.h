@@ -42,11 +42,13 @@ struct WingDef {
     float range = 0;                           // degrees at full deflection (drawing)
 };
 
-// An aircraft Engine (c_ETPlane): pushes at its place along its own axis.
+// An aircraft or ship Engine (c_ETPlane, c_ETShip): pushes at its place along its own axis.
 struct PropDef {
     float pos[3] = {}, axis[3] = {0, 0, 1};
     float torque = 1, differential = 1, rate = 1;  // rate: its input per second (roll setMaxSpeed / setMaxRotation)
+    float low = -1;                                // its least input (roll setMinRotation / setMaxRotation): astern
     float fade = 100;                              // setNoPropellerEffectAtSpeed, m/s
+    bool ship = false;                             // pushes only under water; an aircraft's only above
 };
 
 // FloatingBundle: a buoyant column from pos down setHullHeight; lifts setFloatMaxLift x mass x submerged fraction.
@@ -123,8 +125,7 @@ struct VehicleDef {
     bool ship = false;          // has a c_ETShip engine: propeller thrust only in water
     bool fixed = false;         // no wheels, wings or floats but an armed seat: a stationary gun (MG nest, AA, artillery, a
                                 // static ship); its body stays where it was placed, its turret joints still turn
-    float thrust = 0;           // ships: m/s^2 at full throttle, summed over engines
-    std::vector<PropDef> props;  // aircraft
+    std::vector<PropDef> props;  // aircraft and ships
     std::vector<FloatDef> floats;
     std::map<std::pair<std::string, int>, JointDef> joints;  // (lower template name, occurrence) as JointFn
     float exit[3] = {-2, 0, 0};  // setSoldierExitLocation, vehicle space
@@ -141,7 +142,8 @@ struct VehicleDef {
     // End (in floats) of each part's points in hull: one convex hull per part, joined as a compound (a carrier's deck
     // and island, a tank's hull and turret). Empty: one convex hull of all points.
     std::vector<size_t> hull_split;
-    float box[3] = {};          // aircraft: the hull mesh's width, height, length, for drag and inertia
+    float box[3] = {};           // the hull mesh's width, height, length, for drag and inertia
+    std::vector<float> keel;     // its first collision block's points: the lowest tells how deep it sits in water
     float inertia_mod[3] = {1, 1, 1};  // inertiaModifier
     float turn_inertia = 0;     // about the vertical, over the mass, as the original takes it: a third of width^2 + length^2
 };

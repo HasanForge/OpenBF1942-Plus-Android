@@ -1999,6 +1999,19 @@ void Game::crew(Bot& b, float t, float step, const float* target, int target_veh
         }
         ++b.waypoint;
     }
+    for (const Veh& o : vehicles) {  // a big ship between a landing craft and its goal (the one it hung on): round its nearer end
+        if (!boat || !o.ship || o.len < 20) continue;  // shortcut: a clearance for the widest hull (carriers, 22 m to a side), not each ship's own
+        const Mat4 s = phys.transform(o.id);
+        const float dx = b.pos[0] - s.m[12], dz = b.pos[2] - s.m[14], gx = tx - s.m[12], gz = tz - s.m[14];
+        const float side = dx * s.m[0] + dz * s.m[2], along = dx * s.m[8] + dz * s.m[10];
+        const float side_to = gx * s.m[0] + gz * s.m[2], along_to = gx * s.m[8] + gz * s.m[10];
+        if (std::fabs(side) > 40 || side * side_to >= 0) continue;
+        const float crossing = along + (along_to - along) * side / (side - side_to);
+        if (std::fabs(crossing) > o.len + 10) continue;
+        const float out = std::copysign(45.0f, side), end = std::copysign(o.len + 20, along_to - along);
+        tx = s.m[12] + s.m[0] * out + s.m[8] * end, tz = s.m[14] + s.m[2] * out + s.m[10] * end;
+        break;
+    }
     float heading = std::atan2(m.m[8], m.m[10]), want = std::atan2(tx - b.pos[0], tz - b.pos[2]);
     float err = std::remainder(want - heading, 6.2831853f) * 57.29578f;
     if (t < b.reverse_until) phys.drive(v.id, -1.0f, t < b.reverse_until - 1.5f ? 0.0f : (err > 0 ? -1.0f : 1.0f));  // straight back, then turning

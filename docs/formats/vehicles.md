@@ -51,7 +51,7 @@ All physical parts carry `hasMobilePhysics`, `hasCollisionPhysics`, `hasResponse
 
 | Part | Reading |
 |---|---|
-| Root `PlayerControlObject` | `mass` in kg; `drag`: force = drag · mass · v² / 150 for boats and amphibians (placeholder). Cars and tanks: quadratic drag scaled so the gearbox's full-throttle pull balances it at the gear-table top speed (below); their template `drag` is unused. The original's simple drag (`PhysicsNode::updatePositionalDragSimple`) is linear and divided by the mass, so it hardly slows a vehicle; the box-shaped advanced drag is unread |
+| Root `PlayerControlObject` | `mass` in kg; `drag`: the box drag of [aircraft](#aircraft-implemented-partly-verified) and [boats](#boats-implemented-partly-verified). Cars and tanks: quadratic drag scaled so the gearbox's full-throttle pull balances it at the gear-table top speed (below); their template `drag` is unused. The original's simple drag (`PhysicsNode::updatePositionalDragSimple`) is linear and divided by the mass, so it hardly slows a vehicle; the box-shaped advanced drag is unread |
 | Hull | convex hull of the vertices of each mesh's first collision block (the last one, used for shots, reaches under the wheels on the M3A1, Hanomag and Sexton; parts over 20 m use all blocks), except running gear (bounding boxes only if no part has a collision block). Running gear = an `AnimatedBundle` / `RotationalBundle` / `Engine` with `Spring` children, and everything below it: tank track meshes reach the wheel bottoms and would scrape. Centre of mass lowered to wheel-centre height (arcade stability) |
 | `Spring` | a ray-cast wheel at the spring's position; radius = how far its collision mesh reaches down, else half the mesh height. The wheel hangs free at the model position. As in the Mac client, each spring accelerates the whole vehicle by 1.5 × `setStrength` × compression − `setDamping` × speed, pushing along the ground normal, so n springs rest compressed by 14.73 / (1.5 × strength × n): 0.136 m on a T34 (4 × 18), 0.135 m in the recording. Resting tanks are within 0.005 m of the recorded height on flat ground (0.13 m too high before). Springs with strength 0 (tank "dummy" rollers, grip `c_PGFEngineDummyGrip`) carry nothing |
 | Under `Engine` | driven wheel; the gearbox below gives one pull per vehicle (m/s² along the hull), split over the driven wheels and capped by their grip. **Top speed (cars and tanks) = 3.5 × `setDifferential` / 0.94 m/s**, see [Measured](#measured-on-the-original) |
@@ -131,22 +131,36 @@ The laws are the Mac client's (`PhysicsEngine::updatePhysics`, `PhysicsWing::upd
 | Centre of mass | at the model origin (ours) |
 | `LandingGear` | its springs are wheels as on cars; goes up and down by height and engine state |
 
-**Checked** on an original server with our client's Spitfire at El Alamein: these laws with 1.5 m/s² of wheel drag follow its 15 s take-off run within 0.4 m/s. The same inputs on ours: 26, 34, 40, 44 m/s where the original had 30, 36, 41, 44, two seconds apart. Not checked: other aircraft, turns, stalls. Not done: `rememberExcessInput`, the drag (up to × 25) and lift (× 10) under water.
+**Checked** on an original server with our client's Spitfire at El Alamein: these laws with 1.5 m/s² of wheel drag follow its 15 s take-off run within 0.4 m/s. The same inputs on ours: 26, 34, 40, 44 m/s where the original had 30, 36, 41, 44, two seconds apart. Not checked: other aircraft, turns, stalls. In water an aircraft has a [boat's](#boats-implemented-partly-verified) drag and lift, and its engine stops. Not done: `rememberExcessInput`.
 
 Check against retail data: parked fighters are placed with pitch −11° to −14° (nose up); ours rest on average 2.3° from the retail placement, cars 1.8°, tanks 0.9° (340 parked vehicles of the 21 bf1942 levels).
 
 Take-off sweep on flat ground (full throttle, pull up from 28 m/s): all 19 aircraft of the retail mods leave the ground, single-engine ones after 135–270 m and 13–17 s, the Bf 110, Mosquito and C-47 170–250 m, the B-17 445 m. The Natter and the Goblin fly at 80–90 m/s. The Wasserfall and the jetpack are not aircraft in this sense.
 
-## Boats (implemented, unverified)
+## Boats (implemented, partly verified)
 
 A boat has `FloatingBundle` children (4 on the LCVP, 6 on the Elco, 8 on destroyers and carriers), water rudders (vertical `Wing`s on `c_PIYaw`, one at each end with opposite `setAcceleration`), and a `c_ETShip` engine. Amphibians (LVT-4, Schwimmwagen, Elco beaching wheels) also carry wheels and a car or tank engine.
 
-| Part | Reading |
+They follow the [aircraft's laws](#aircraft-implemented-partly-verified), with water for air (Mac client, and the drag also in the Windows server's code):
+
+| Part | Under water |
 |---|---|
-| `FloatingBundle` | a buoyant column from its position down `setHullHeight`; lifts `setFloatMaxLift` × g / 9.82 × mass × the fraction of the column under `waterLevel` (Mac client `PhysicsFloatingBundle::updatePhysics`: the LCVP still rests 1.44 m deep, as retail spawns it), straight up, and damps vertical motion. `setFloatMinLift`, `setSinkingSpeedMod`, `setDragModifier` unused |
-| Water drag | sideways slip of the hull damped at the centre of mass (a keel, 2 /s × wet fraction); damping at each float would also brake rotation and pin long hulls (a Fletcher turned 0.08 °/s). Forward drag is the template's `drag` |
-| `Engine` `c_ETShip` | propeller: Σ `setTorque` / 4 m/s² while any float is wet; half power astern. Torque × differential would make the Elco PT boat as slow as an LCVP; torque alone ranks them Elco 38, Type 38 27, LCVP 20 m/s, destroyers and carriers ~5 m/s |
-| Rudders | flap lift × deflection × speed², our constant; the original uses the aircraft's wing law, × 10 in water |
+| `FloatingBundle` | a buoyant column from its position down `setHullHeight`; lifts `setFloatMaxLift` × g / 9.82 × the wet fraction f of the column, straight up, and slows vertical motion by (24 f − 1) × 100 × width × length of the hull box × `drag` / mass per second. `setFloatMinLift`, `setSinkingSpeedMod` (sinking) unused |
+| Drag | the box drag with the speed counted w times, so the force w² times; w = 1 + 24 × depth / box height, at most 25. Depth: water level − lowest point of the hull's first collision block. Against turning, w times |
+| `Engine` `c_ETShip` | the propeller law; astern at most `setMinRotation` / `setMaxRotation` (−0.8). Out of the water its state goes to 1 and it does not push |
+| Rudders | the wing law × 10, so they steer astern too, the other way |
+| Centre of mass, inertia | model origin, hull box, as aircraft; boats with wheels keep ours |
+
+**Checked** on an original server (Midway, driven by our client with one script), against ours:
+
+| | Original | Ours |
+|---|---|---|
+| Fletcher ahead / astern | 15.9 / −12.6 m/s | 15.4 / −13.0 |
+| Fletcher full rudder ahead / astern | 7.1 / 6.1 °/s | 7.1 / 6.0 |
+| LCVP ahead / astern | 16.3 / −13.1 m/s | 16.3 / −14.9 |
+| LCVP full rudder astern | 26 °/s | 26 |
+
+Not checked: other boats, running aground. The Daihatsu's front rudder rides out of the water: astern, hands off, it swings round after some 25 s; not compared.
 
 Check against retail data: with the float reading every boat rests where the levels place it (origin − `waterLevel`):
 
@@ -154,15 +168,15 @@ Check against retail data: with the float reading every boat rests where the lev
 |---|---|---|
 | LCVP | −1.44 | −1.44 |
 | Hatsuzuki | −5.62 | −5.64, −5.60, −5.45 |
-| Prince of Wales | −7.42 | −7.35, −7.26 |
-| Fletcher | 0.26 | 0.33 … 0.47 |
-| Shokaku | 0.33 | 0.33 |
+| Prince of Wales | −7.29 | −7.35, −7.26 |
+| Fletcher | 0.13 | 0.33 … 0.47 |
+| Shokaku | 0.32 | 0.33 |
 | Sub 7C | −0.94 | −0.83, −1.08 |
 | Elco / Type 38 | −1.82 | −1.45 … −2.78 |
 
 Yamato (−2.54) and Gato (−2.62) share spawners with other ships, so their retail heights are ambiguous.
 
-Sweep in 30 m of water: every `VCSea` vehicle with floats and both amphibians float upright without drift, reach their top speed and turn on the rudder: boats 12–20 °/s, submarines 2–3 °/s, destroyers 0.7–1.4 °/s, carriers and battleships 0.2–0.3 °/s.
+Sweep in deep water, all 17 ships of bf1942: upright, without drift; big ships and submarines 15–19 m/s and 4–15 °/s, landing craft 16–18 m/s, Elco 22 and Type 38 24 m/s at about 43 °/s.
 
 ## Moving parts (drawing)
 
@@ -246,5 +260,5 @@ Settling sweep, all 78 levels, 1,546 parked vehicles, 5 s: none tipped; 103 only
 
 - The rate of the client's engine update (our two fitted constants stand in for it), the jumps at each gear change (why 5 → 10 m/s is still slow), the per-side track drive; the advanced drag; the 55000 engine speed.
 - `c_PGFRollGrip` vs `c_PGFEngineGrip`, combined with `materialFriction`.
-- Wings: `rememberExcessInput`; aircraft in water; landing gear retraction.
-- Boats: big ships turn very slowly (0.2–1.4 °/s; the original is unmeasured; inertia from the full hull?); submarine diving (`FloatingBundle` with `setInputToPitch`); the unused float settings.
+- Wings: `rememberExcessInput`; landing gear retraction.
+- Boats: amphibians' and gunboats' centre of mass and inertia; submarine diving (`FloatingBundle` with `setInputToPitch`); the unused float settings.

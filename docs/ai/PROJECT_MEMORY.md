@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-26 — Ships move by the original's laws (E2)
+
+- The maintainer ran a destroyer aground on Midway and could not steer it off: our rudders did nothing astern. Boats now use the aircraft's laws in water, with the drag read in the Windows server's code (speed counted up to 25 times, so the force 625). Against an original server: Fletcher 15.4 m/s ahead (15.9 there) and the same turn, LCVP 16.3 (16.3); before, 25 and 46. In simulation big ships run aground, back off and turn.
+- At real speed bots' landing craft scraped along the ship they hung on and Iwo Jima's beach never fell; they now go round it. On original Midway our client crawled, because all vehicles not yet shown were hidden in one place and collided; they are now apart.
+- Both sweeps clean, 78 of 78, after `--net` allows its one soldier at a ledge 2.7 m instead of 2.5 (Wake, a jump over a ship's rail). Next: the scout's camera for artillery; the maintainer tries ships near the shore and binoculars.
+
 ## 2026-12-26 — Aircraft fly by the original's laws, explosives by its detonator (E2)
 
 - The maintainer played with the original client: no delay left on Berlin, ships sail and fire; the sniper's scope turned ten times too fast, Midway offered no spawn points (ships' points had no group), aircraft never lifted off and an engineer's packs did not go off. All four fixed; played again on Midway, aircraft and landing craft are right, and on El Alamein the scope and the packs. Binoculars could not be taken in hand; now they can, and zoom.
