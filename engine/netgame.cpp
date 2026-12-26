@@ -41,6 +41,7 @@ uint32_t used(const Component& c) {
         case Component::Score: return 1u << 8 | 1u << 9 | 1u << 19 | 1u << 20;
         case Component::Spawns: return c.a >= 32 ? 0xffffffffu : (1u << std::max(c.a, 0)) - 1;
         case Component::Camera: return 0x3;
+        case Component::Projectile: return 0xf7;
         default: return 0;
     }
 }
@@ -374,7 +375,7 @@ void GameServer::clear_round() {
     }
     while (!roots_.empty() && roots_.rbegin()->first >= kept_) destroy(roots_.rbegin()->first);
     for (Place& s : places_) s.soldier = s.kit = s.aboard = 0;
-    vehicles_.clear();
+    vehicles_.clear(), cameras_.clear();
 }
 
 // shortcut: every round is on the level of the first; another one needs GameStatus 5 and the clients joining anew
@@ -695,6 +696,24 @@ void GameServer::update() {
                 if (b.rounds >= 0 && !c.parts.empty() && c.parts[0] == lower(b.weapon)) x.n[0] = std::min(b.rounds, c.a), x.n[1] = std::min(b.mags, c.b);
             });
         }
+    }
+    const auto& scouts = game_->scout_cameras();
+    for (auto c = cameras_.begin(); c != cameras_.end();) {
+        const auto now = scouts.find(c->first);
+        if (now != scouts.end() && now->second.number == c->second.first) { ++c; continue; }
+        destroy(c->second.second), c = cameras_.erase(c);
+    }
+    for (const auto& [who, c] : scouts) {
+        if (cameras_.count(who)) continue;
+        float rot[3];
+        euler(c.at, rot);
+        const uint16_t id = create(c.tmpl, c.at.m + 12, rot);
+        cameras_[who] = {c.number, id};
+        // Never changed afterwards: the original client announces the camera with every update of it
+        if (id) set(things_.at(id), Component::Projectile, [&, w = who, &c = c](const Component&, State& s) {
+            s.position = {c.at.m[12], c.at.m[13], c.at.m[14]}, s.rotation = to_quat(c.at), s.target = {c.target[0], c.target[1], c.target[2]};
+            s.n[6] = w, s.n[7] = c.team;
+        });
     }
     const Conquest& q = game_->rules();
     for (const auto& [i, id] : flags_)
@@ -1095,6 +1114,13 @@ std::vector<int> GameClient::flag_teams() const {
         const State* s = state(id, Component::ControlPoint);
         out.push_back(s ? s->n[0] : 0);
     }
+    return out;
+}
+
+std::map<int, State> GameClient::scout_cameras() const {
+    std::map<int, State> out;
+    for (const auto& [id, t] : things_)
+        if (!t.o.parts.empty() && t.o.parts[0].kind == Component::Projectile && t.told) out[t.o.states[0].n[6]] = t.o.states[0];
     return out;
 }
 

@@ -80,7 +80,7 @@ struct WeaponDef {
     float reload = 0;                   // reloadTime (s)
     bool fire_once = false;             // fireOnce: one round per trigger pull
     bool detonates = false;             // the Detonator: its trigger sets off the soldier's explosive packs
-    bool looks = false;                 // magType 2, binoculars: only its zoom is used
+    bool looks = false;                 // magType 2, binoculars: their trigger places the scout's camera (projectile), no shot
     int ammo_type = 0;                  // ammoType: which supply depots refill it
     float radius = 0;                   // projectile radius: explosion (material2 damage falls off to 0 at it)
     std::string end_effect;             // projectile endEffectTemplate (an EffectBundle: explosion sound, later visuals)
@@ -234,6 +234,8 @@ public:
     // Nothing between a and b except the given soldiers and vehicle (the looker and its target).
     bool line_of_sight(const float a[3], const float b[3], int ignore_character, int target_character, int target_vehicle,
                        int ignore_vehicle = -1) const;  // ignore_vehicle: the one the looker sits in
+    // How far along unit vector d from a something solid is, up to `far`
+    float distance(const float a[3], const float d[3], float far, int ignore_character) const;
     void projectiles(std::vector<float>& out) const;
     // Hull impacts of vehicles since the last call: against the terrain or a static object (wheels are rays and never
     // count), or entering the water (vehicles that are not ships). speed: the vehicle's speed at impact; cos: |cosine|

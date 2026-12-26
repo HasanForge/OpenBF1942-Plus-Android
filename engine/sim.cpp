@@ -63,6 +63,8 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
     // Half-way, and as people spawn (every 20 s) if there is time: with objects made whose creation is still to be told
     const int round = moving / 2 < 600 ? moving / 2 : moving / 2 / 600 * 600;
     for (int tick = 0; tick < moving + still; ++tick) {
+        // The last third of a second arrives: a client walks people on until it hears again, and here they are compared
+        const bool lossy = tick < moving + still - 10;
         now = static_cast<uint32_t>(tick * 1000 / 30) + 1;
         if (tick == 0 || tick == moving / 3)
             sides.push_back(std::make_unique<Side>(Side{Client({1, 1}, "", now), GameClient("Tester " + std::to_string(sides.size() + 1), 0, [&](const std::string&, const std::string&) { return ++levels, &con; }),
@@ -81,15 +83,15 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             s->link.events.clear();
             const auto all = s->view.soldiers();
             const auto me = all.find(s->view.me());
-            const bool dead = me == all.end() || me->second.dead;
-            if (s->view.playing() && dead && ++s->wait % 60 == 1) s->view.spawn(static_cast<int>(rng() % 5));
+            const bool dead = me == all.end() || me->second.dead, scout = s != sides.front();  // the second one always a scout
+            if (s->view.playing() && dead && ++s->wait % 60 == 1) s->view.spawn(scout ? 0 : static_cast<int>(rng() % 5));
             GameInput in;
             const bool on_foot = dead || me->second.veh < 0;
             const int beat = tick % 300;
             if (!dead && tick < moving) {
                 if (!on_foot) ++rode;
                 in.forward = 1, in.throttle = 1, in.yaw = 0.3f, in.look_x = 0.2f, in.fire = beat % 60 < 20, in.jump = beat % 90 == 0;
-                in.use = beat % 30 == 0 && (on_foot || beat == 0), in.crouch = beat > 240, in.select = beat == 100 ? 1 : beat == 200 ? 2 : -1;
+                in.use = beat % 30 == 0 && (on_foot || beat == 0), in.crouch = beat > 240, in.select = beat == 100 ? 1 : beat == 200 ? 2 : scout && beat == 110 ? 4 : -1;  // 4: its binoculars, used at 120
                 in.alt_fire = beat == 215;  // the sniper's scope: the view turns at a tenth
             }
             if (s == sides.front() && level_of != levels && s->view.playing() && me != all.end()) {
@@ -103,7 +105,7 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
                 s->view.send(s->link, to_action(in, dead || tick >= moving ? 0.0f : 2.0f, 0, on_foot));
             }
             for (Datagram& d : s->link.out)
-                if (!lose()) s->up.push_back({now + 60, std::move(d)});
+                if (!lossy || !lose()) s->up.push_back({now + 60, std::move(d)});
             s->link.out.clear();
         }
         srv.update(now);
@@ -117,7 +119,7 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
         for (Datagram& d : srv.out) {
             bytes += d.data.size(), ++packets, biggest = std::max(biggest, d.data.size());
             for (auto& s : sides)
-                if (s->at == d.to && !lose()) s->down.push_back({now + 60, d});
+                if (s->at == d.to && (!lossy || !lose())) s->down.push_back({now + 60, d});
         }
         srv.out.clear();
         if (tick % 30 == 0 && tick < moving) {
@@ -148,6 +150,18 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
         for (int t = 1; t <= 2; ++t) check(k, "tickets", c.tickets(t), std::ceil(game.rules().tickets[t]), 0);
         const auto flags = c.flag_teams();
         for (size_t i = 0; i < flags.size() && i < game.rules().flags.size(); ++i) check(k, "flag " + std::to_string(i), flags[i], game.rules().flags[i].team, 0);
+        const auto scouts = c.scout_cameras();
+        check(k, "scouts' cameras", static_cast<double>(scouts.size()), static_cast<double>(game.scout_cameras().size()), 0);
+        for (const auto& [who, r] : game.scout_cameras()) {
+            const auto s = scouts.find(who);
+            if (s == scouts.end()) continue;
+            const Mat4 at = net::from_quat(s->second.rotation);
+            float to[3], along = 0;
+            for (size_t i = 0; i < 3; ++i) to[i] = r.target[i] - r.at.m[12 + i], along += to[i] * r.at.m[8 + i];
+            check(k, "scout camera looks at its target", along / std::hypot(to[0], to[1], to[2]), 1, 0.001);
+            check(k, "scout camera's team", s->second.n[7], r.team, 0);
+            for (size_t i = 0; i < 3; ++i) check(k, "scout camera", s->second.position[i], r.at.m[12 + i], 0.05), check(k, "scout camera's target", s->second.target[i], r.target[i], 0.05), check(k, "scout camera's view", at.m[8 + i], r.at.m[8 + i], 0.01);
+        }
         std::map<uint16_t, size_t> number;  // the client's vehicle -> the server's: made in the same order, but those that came back
         for (const auto& [id, v] : cars) {
             size_t best = vehicles.size();
@@ -214,7 +228,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
                 check(0, who + "view off the server's, degrees", follow.worst_turn, 0, 5);  // Omaha: 4 for a moment
                 check(0, who + "corrected by the server", follow.compared > 0 || r.dead || r.veh >= 0, 1, 0);
                 const auto p = shown->player_position();
-                for (size_t k = 0; k < 3 && !r.dead && r.veh < 0 && std::fabs(r.vel[1]) < 1; ++k) check(0, who + "position", p[k], r.pos[k], (k == 1 && r.vel[1] < -0.1f ? 0.5 : 0.1) + 0.32 * std::hypot(r.vel[0], r.vel[1], r.vel[2]));  // ahead by what the server had yet to hear and the 0.12 s' worth it takes to stop, all the way down if it was falling (0.5: off a kerb)
+                // Swimming against something, the frozen server's stroke stays held while ours still glides to a stop (Omaha, 0.22 m)
+                const double glide = r.lower.find("swim") != std::string::npos ? 0.3 : 0.1;
+                for (size_t k = 0; k < 3 && !r.dead && r.veh < 0 && std::fabs(r.vel[1]) < 1; ++k) check(0, who + "position", p[k], r.pos[k], (k == 1 && r.vel[1] < -0.1f ? 0.5 : glide) + 0.32 * std::hypot(r.vel[0], r.vel[1], r.vel[2]));  // ahead by what the server had yet to hear and the 0.12 s' worth it takes to stop, all the way down if it was falling (0.5: off a kerb)
                 continue;
             }
             auto b = named.find(r.name);
@@ -252,9 +268,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
     } else {
         check(0, "a game to show", 0, 1, 0);
     }
-    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks\n",
+    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu\n",
                 level.c_str(), seconds, loss * 100, wrong, seen ? off / static_cast<double>(seen) : 0.0, worst, seen, packets,
-                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode);
+                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size());
     return wrong ? 1 : 0;
 }
 

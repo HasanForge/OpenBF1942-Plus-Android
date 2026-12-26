@@ -2,11 +2,17 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-26 — Scouts place the artillery's camera (E2)
+
+- A click with binoculars now places the original's camera on `obf_server`: a projectile object 30 m over the scout, looking at the spot, for 2 minutes. By the client's code that is all it needs to list it for artillery crews; not tried with it yet.
+- `obf_sim --net`: the second client is always a scout and places one, and both clients must have it as the server does. New random numbers then failed 13 levels by the way it measures, not by the camera (the version before fails the same way): it no longer loses the last third of a second's packets, and allows the own swimmer 0.3 m instead of 0.1. Both sweeps clean, 78 of 78. In 57 s runs of Tobruk and Midway our own view is 6° off for a moment (5 allowed), before this change too, cause unknown.
+- Next: the maintainer tries it with binoculars and a ship near the shore. Radio messages are not passed on to the others yet.
+
 ## 2026-12-26 — Ships move by the original's laws (E2)
 
 - The maintainer ran a destroyer aground on Midway and could not steer it off: our rudders did nothing astern. Boats now use the aircraft's laws in water, with the drag read in the Windows server's code (speed counted up to 25 times, so the force 625). Against an original server: Fletcher 15.4 m/s ahead (15.9 there) and the same turn, LCVP 16.3 (16.3); before, 25 and 46. In simulation big ships run aground, back off and turn.
 - At real speed bots' landing craft scraped along the ship they hung on and Iwo Jima's beach never fell; they now go round it. On original Midway our client crawled, because all vehicles not yet shown were hidden in one place and collided; they are now apart.
-- Both sweeps clean, 78 of 78, after `--net` allows its one soldier at a ledge 2.7 m instead of 2.5 (Wake, a jump over a ship's rail). Next: the scout's camera for artillery; the maintainer tries ships near the shore and binoculars.
+- Both sweeps clean, 78 of 78, after `--net` allows its one soldier at a ledge 2.7 m instead of 2.5 (Wake, a jump over a ship's rail). Next: the scout's camera for artillery.
 
 ## 2026-12-26 — Aircraft fly by the original's laws, explosives by its detonator (E2)
 

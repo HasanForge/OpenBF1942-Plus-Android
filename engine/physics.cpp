@@ -374,6 +374,7 @@ WeaponDef weapon_def(const Con& con, const std::string& name) {
     wd.detonates = lower(name) == "detonator";  // by its name, as the original's BFSoldierTemplate::init
     if (wd.heals || wd.detonates || wd.looks) {  // no projectile
         if (!use_scope) wd.scope.clear();
+        if (wd.looks) wd.projectile = lower(proj);
         return wd.name = lower(name), wd;
     }
     const ConObject* p = proj.empty() ? nullptr : find(con, proj);
@@ -1335,6 +1336,13 @@ bool Physics::line_of_sight(const float a[3], const float b[3], int ignore_chara
     RRayCast ray{RVec3(a[0], a[1], a[2]), Vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2])};
     RayCastResult hit;
     return !p_->sys.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, filter);
+}
+
+float Physics::distance(const float a[3], const float d[3], float far, int ignore_character) const {
+    IgnoreSingleBodyFilter self(ignore_character >= 0 ? p_->soldiers[static_cast<size_t>(ignore_character)].ch->GetInnerBodyID() : BodyID());
+    RayCastResult hit;
+    const bool any = p_->sys.GetNarrowPhaseQuery().CastRay(RRayCast{RVec3(a[0], a[1], a[2]), Vec3(d[0], d[1], d[2]) * far}, hit, {}, {}, self);
+    return any ? hit.mFraction * far : far;
 }
 
 void Physics::projectiles(std::vector<float>& out) const {

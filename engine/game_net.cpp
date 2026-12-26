@@ -106,13 +106,29 @@ void Game::drive_human(Bot& b, size_t bi, float t, float step) {
     if (b.ammo.reloading(t) || in.select >= 0) b.zoomed = false;
     const bool pull = in.fire && !(b.weapon.fire_once && b.fire_held);
     b.fire_held = in.fire;
-    // shortcut: binoculars do not mark a spot for the artillery (the original's scout camera), when someone needs it
-    if (!pull || b.weapon.name.empty() || b.weapon.looks) return;
+    if (!pull || b.weapon.name.empty()) return;
+    if (b.weapon.looks) return place_scout_camera(b, bi);
     if (b.weapon.heals) return heal(t, b.pos, b.team, b.tmpl, b.hp, b.weapon, b.ammo, b.next_fire, b.last_shot, static_cast<int>(bi));
     if (t < b.next_fire || !b.ammo.take(t)) return;
     b.next_fire = t + b.weapon.interval;
     if (b.weapon.detonates) return b.last_shot = t, set_off(static_cast<int>(bi));
     shoot(b, bi);
+}
+
+// The original's FireArms::placeScoutCamera: 30 m over the soldier, looking at what the binoculars look at
+void Game::place_scout_camera(const Bot& b, size_t bi) {
+    scout_cameras_.erase(static_cast<int>(bi));
+    const float yaw = b.yaw / 57.29578f, pitch = b.pitch / 57.29578f, sight = 10000, above = 30;
+    const float d[3] = {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+    const float eye[3] = {b.pos[0], b.pos[1] + (b.posture == 2 ? 0.35f : b.posture == 1 ? 1.0f : 1.5f), b.pos[2]};  // eye_height()
+    const float far = phys.distance(eye, d, sight, b.ch);
+    if (far >= sight) return;  // the sky
+    ScoutCamera c;
+    c.number = ++scout_camera_, c.team = b.team, c.until = now + 120, c.tmpl = b.weapon.projectile;  // its timeToLive
+    for (int i = 0; i < 3; ++i) c.target[i] = eye[i] + d[i] * far;
+    const float down = eye[1] + above - c.target[1];
+    c.at = translate(eye[0], eye[1] + above, eye[2]) * rotation_ypr(b.yaw, std::atan2(down, far * std::cos(pitch)) * 57.29578f, 0);
+    scout_cameras_[static_cast<int>(bi)] = c;
 }
 
 void Game::shoot(Bot& b, size_t bi) {
@@ -134,6 +150,7 @@ void Game::serve(float t, float dt) {
     now = t;
     sounds.clear();
     placed_charges();
+    for (auto c = scout_cameras_.begin(); c != scout_cameras_.end();) c = c->second.until <= t ? scout_cameras_.erase(c) : std::next(c);
     think(t, dt);
     phys.step(dt);
     apply_hits();

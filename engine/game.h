@@ -216,6 +216,9 @@ public:
     static size_t charge_slot(const std::vector<std::pair<WeaponDef, Ammo>>& kit, size_t slot, const Ammo& ammo, bool alt, int key);
     struct Struck { int who, side; float share; };  // a person hit (index), from where (hit_side), the part of all hit points
     std::vector<Struck> take_struck() { return std::exchange(struck_, {}); }  // since the last call
+    // What artillery crews see through: placed with binoculars, one for each person, for 2 minutes
+    struct ScoutCamera { int number = 0, team = 0; float until = 0; std::string tmpl; Mat4 at; float target[3] = {}; };
+    const std::map<int, ScoutCamera>& scout_cameras() const { return scout_cameras_; }  // by person (index)
     const Conquest& rules() const { return game; }
 
     // A client's game (GameOptions::client): step() moves it on between two calls of show().
@@ -465,6 +468,9 @@ private:
     void shoot(Bot& b, size_t bi);                          // one round of the weapon in hand, where it looks
     void equip(Bot& b);                                     // its kit's weapons, full
     std::vector<Struck> struck_;
+    std::map<int, ScoutCamera> scout_cameras_;
+    int scout_camera_ = 0;                                  // the number of the last one
+    void place_scout_camera(const Bot& b, size_t bi);
     void arm(Bot& b, size_t slot);                          // a person's weapon in hand
     void drive_human(Bot& b, size_t bi, float t, float step);
     void enter(Bot& b, size_t bi);
