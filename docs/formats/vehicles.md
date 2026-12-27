@@ -222,7 +222,7 @@ Getting in: the nearest vehicle within 5 m + half its length (not yet the `Entry
 
 Crews (seats):
 - **Seats:** the vehicle's own `PlayerControlObject` is seat 1, the driver. Each `PlayerControlObject` nested in it is another seat: the Sherman's Browning gunner, the Hanomag's MG42 and four passengers, the LCVP's gunner and four passengers, the B-17's two gunners.
-- **What a seat has:** its first `FireArms` is that seat's weapon. Its `RotationalBundle`s answer only to that seat's mouse look. Its `SeatObject` places the seat, and its `setSoldierExitLocation` says where you get out.
+- **What a seat has:** its `FireArms` fire together, by trigger; the first sets rounds, rate and spread for the others (alike in retail). Its `RotationalBundle`s answer only to that seat's mouse look. Its `SeatObject` places the seat, and its `setSoldierExitLocation` says where you get out.
 - **Getting in:** you take the driver's seat if it is free, otherwise the first free one. Number keys 1–8 move you to a free seat (the original binds `c_PIMenuSelect1-9` in vehicles; F1–F8 are `c_PIRadio1-8`).
 - **Driving:** only seat 1 drives.
 - **Alternate trigger:** a seat's first `FireArms` with `setInputFire c_PIAltFire` is its second weapon: bomb racks (`velocity 0`), tanks' coaxial machine guns. The right mouse button or keypad 0 fires it, as `c_PIAltFire` in the original's `settings/default/controls/air.con`. Bombs fall from the rack part, or from 1.5 m under the hull if the rack has no geometry.

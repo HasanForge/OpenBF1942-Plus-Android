@@ -149,6 +149,7 @@ struct Walker {
         if (type == "firearms" && static_cast<size_t>(seat) < def.seats.size()) {
             SeatDef& sd = def.seats[static_cast<size_t>(seat)];
             WeaponDef wd = weapon_def(con, name);
+            if (!wd.name.empty()) sd.guns.push_back({wd, seen[lower(name)], wd.alt});
             if (wd.alt && sd.alt.name.empty()) sd.alt = wd;
             else if (!wd.alt && sd.weapon.name.empty()) sd.weapon = wd;
         }
@@ -339,7 +340,13 @@ WeaponDef weapon_def(const Con& con, const std::string& name) {
         if (k == "projectiletemplate") proj = a[0];
         else if (k == "projectileposition") parse_vec3(a[0], wd.from);
         else if (k == "addrootspeed") wd.root_speed = std::atoi(a[0].c_str()) != 0;
-        else if (k == "addfirearmsposition") wd.barrels = true;
+        else if (k == "addfirearmsposition" && wd.barrels.size() < 32) {
+            WeaponDef::Barrel b;
+            parse_vec3(a[0], b.pos);
+            if (a.size() > 1) parse_vec3(a[1], b.rot);
+            wd.barrels.push_back(b);
+        }
+        else if (k == "setasynchronyfire") wd.in_turn = std::atoi(a[0].c_str()) != 0;
         else if (k == "velocity") wd.velocity = num(a);
         else if (k == "zoomfov") wd.zoom_fov = std::clamp(num(a), 0.0f, 1.0f);
         else if (k == "unzoombetweenfiretime") wd.unzoom = std::max(0.0f, num(a));

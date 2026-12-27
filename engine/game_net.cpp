@@ -418,8 +418,8 @@ void Game::show_vehicle(Veh& v, const VehicleState& s, const VehicleState* befor
         Ammo& ammo = main ? st.ammo : st.alt_ammo;
         if (before && !fresh)  // rounds gone since the last update: shots. shortcut: a weapon without a limit shows none
             if (auto was = before->ammo.find(part); was != before->ammo.end() && was->second[0] > a[0])
-                for (int n = std::min(was->second[0] - a[0], 4); n > 0; --n) {
-                    ammo.rounds = std::max(ammo.rounds, 1), ammo.reload_until = -1, st.next_fire = st.next_alt = 0;
+                for (int each = (main ? st.weapon : st.alt).rounds_a_shot(), n = std::min((was->second[0] - a[0] + each - 1) / each, 4); n > 0; --n) {
+                    ammo.rounds = std::max(ammo.rounds, each), ammo.reload_until = -1, st.next_fire = st.next_alt = 0;
                     if (main) fire_seat(v, static_cast<size_t>(k), v.team, now);
                     else drop(v, st, now, v.team);
                 }

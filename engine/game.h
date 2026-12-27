@@ -180,7 +180,7 @@ int same_seat(const std::vector<std::string>& from, int i, const std::vector<std
 
 // A shot's velocity off its line, dev in cm per metre: at random, or as the original's client draws the shot of that
 // action (number >= 0)
-void deviate(float vel[3], float dev, std::mt19937& rng, int number = -1);
+void deviate(float vel[3], float dev, std::mt19937& rng, int number = -1, const Mat4* axes = nullptr);  // axes: the barrel's; none: level
 void shot_spread(int number, float& across, float& up);  // [-1, 1] each
 float shot_lift(const WeaponDef& w, bool aboard);        // m/s upwards a shot gets on top of its velocity
 
@@ -295,7 +295,7 @@ public:
     };
     std::vector<SoundEvent> sounds;  // since the frontend last cleared it
     // phys.fire for a weapon's projectile; remembers its end effect for the sound where it ends.
-    int fire(const WeaponDef& w, const float pos[3], const float vel[3], int ignore_vehicle, int ignore_character, int tag);
+    int fire(const WeaponDef& w, const float pos[3], const float vel[3], int ignore_vehicle, int ignore_character, int tag, int from_seat = -1);
     std::map<int, std::string> end_effects;  // live shot id -> its projectile's endEffectTemplate
     std::map<int, std::string> flying_;      // live shot id -> its projectile template, if that has a sound script
     std::map<std::string, bool> has_script_;  // template -> it loads a sound script itself
@@ -312,13 +312,13 @@ public:
     std::map<std::string, int> skipped;
 
 private:
+    struct Gun : SeatDef::Gun { Mat4 at; bool placed = false; size_t turn = 0; };  // at: posed; turn: the next barrel in_turn
     struct Seat {
-        WeaponDef weapon;
-        Mat4 muzzle;  // posed FireArms part, for firing
+        WeaponDef weapon;       // the first of its guns on the fire trigger; the others there share its rounds and rate
+        std::vector<Gun> guns;
+        Mat4 muzzle;  // its posed part, if it is drawn: what the view follows
         bool has_muzzle = false;
-        WeaponDef alt;          // on the alternate trigger (bombs); its rack's posed part, rounds and rate
-        Mat4 alt_muzzle;
-        bool has_alt_muzzle = false;
+        WeaponDef alt;          // the first on the alternate trigger (bombs), its rounds and rate
         Ammo alt_ammo;
         float next_alt = 0;
         float next_fire = 0, exit[3] = {-2, 0, 0}, pos[3] = {};  // pos: the SeatObject, vehicle space
@@ -585,6 +585,8 @@ private:
     int want_plane(size_t vi) const;  // the bot walking to that aircraft, or -1
     bool runway_clear(size_t vi) const;  // nothing parked straight ahead of that aircraft
     void refresh_muzzles(Veh& v);
+    void place_guns(Veh& v, const std::vector<Node>& nodes, const std::vector<DrawItem>& parts);
+    void volley(Veh& v, size_t s, bool alt, int tm, int number, const float* off = nullptr);  // one shot of all guns on a trigger; off: added to its direction
     void seat_point(const Veh& v, size_t s, float out[3]) const;
     const Seat* shown_seat(int veh, int s) const;  // the seat if its soldier is drawn (seatFlags), else null
     Mat4 seated(int veh, const Seat& st) const;     // where a seated soldier's model goes

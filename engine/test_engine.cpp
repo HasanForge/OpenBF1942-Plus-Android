@@ -333,6 +333,7 @@ int main() {
         assert(c.instances.back().name == "Tiger" && c.settings["texturemanager"][0].second[0] == "t/p");
     }
 
+    std::vector<uint8_t> small_mesh;
     // SM: minimal v10 file with one collision block, one LOD, one 3-vertex triangle list.
     {
         std::vector<uint8_t> d;
@@ -350,6 +351,7 @@ int main() {
         for (int v = 0; v < 3; ++v)
             for (int k = 0; k < 8; ++k) f32(k == 0 ? static_cast<float>(v) : 0.0f);
         d.insert(d.end(), {0, 0, 1, 0, 2, 0});
+        small_mesh = d;
         SmMesh m = sm_parse(d);
         assert(m.lods.size() == 1 && m.lods[0][0].name == "Mat0" && m.lods[0][0].vertex_count() == 3);
         assert(m.collision.size() == 1 && m.collision[0].faces.size() == 3 && m.collision[0].material[0] == 50);
@@ -1139,6 +1141,28 @@ int main() {
         assert(rack.name == "rack" && rack.alt && rack.velocity == 0 && rack.mag_size == 2 && rack.material == 230 && !rack.bounce);
         assert(weapon_def(con, "Thrower").bounce && weapon_def(con, "Thrower").tracer_every == 2 && rack.tracer_every == 0);
         assert(weapon_def(con, "Dud").name.empty());
+        assert(rack.barrels.empty() && rack.rounds_a_shot() == 1);
+        // Numbered barrels (addFireArmsPosition), all at once or in turn; two turrets of one kind on a trigger and the
+        // same kind in the next seat: each its own visit of the template.
+        std::string g = "GeometryTemplate.create StandardMesh Hull_M1\nGeometryTemplate.file Hull_M1\n"
+                        "ObjectTemplate.create SimpleObject Hull\nObjectTemplate.geometry Hull_M1\n"
+                        "ObjectTemplate.create FireArms Wing\nObjectTemplate.projectileTemplate Bomb\nObjectTemplate.velocity 400\n"
+                        "ObjectTemplate.addFireArmsPosition 2.4/0.25/1 -1.1/4/0\nObjectTemplate.addFireArmsPosition -2.4/0.25/1 1.1/4/0\n"
+                        "ObjectTemplate.create FireArms Tubes\nObjectTemplate.projectileTemplate Bomb\nObjectTemplate.velocity 30\n"
+                        "ObjectTemplate.setAsynchronyFire 1\nObjectTemplate.addFireArmsPosition 1/0/0\nObjectTemplate.addFireArmsPosition -1/0/0\n"
+                        "ObjectTemplate.create PlayerControlObject Rear\nObjectTemplate.addTemplate Thrower\n"
+                        "ObjectTemplate.create PlayerControlObject Ship\nObjectTemplate.addTemplate Thrower\nObjectTemplate.addTemplate Rack\n"
+                        "ObjectTemplate.addTemplate Thrower\nObjectTemplate.addTemplate Rear\n"
+                        "ObjectTemplate.addTemplate Hull\nObjectTemplate.addTemplate Hull\nObjectTemplate.setPosition 0/1/1\n";
+        vfs.add("standardmesh/hull_m1.sm", small_mesh);
+        vfs.add("g.con", std::vector<uint8_t>(g.begin(), g.end()));
+        con.run("g.con");
+        const WeaponDef wing = weapon_def(con, "Wing"), tubes = weapon_def(con, "Tubes");
+        assert(wing.barrels.size() == 2 && wing.rounds_a_shot() == 2 && wing.barrels[1].pos[0] == -2.4f && wing.barrels[1].rot[1] == 4);
+        assert(tubes.barrels.size() == 2 && tubes.rounds_a_shot() == 1 && tubes.barrels[0].rot[0] == 0);
+        const VehicleDef ship = vehicle_def(con, vfs, "Ship");
+        assert(ship.seats.size() == 2 && ship.seats[0].guns.size() == 3 && ship.seats[1].guns.size() == 1);
+        assert(ship.seats[0].guns[1].alt && ship.seats[0].guns[2].nth == 1 && ship.seats[1].guns[0].nth == 2);
     }
 
     // Strategic AI: areas (corner and centre), side, a control point linked by the ControlPoint type, a strategy

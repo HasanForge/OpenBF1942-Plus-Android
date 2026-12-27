@@ -2,11 +2,17 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-26 — Every barrel fires (E2)
+
+- By the original's code a weapon with several barrels fires them all at once, a round each, or in turn (torpedoes, Katyusha, B-17 bombs); we fired one shot from the middle, so aircraft did half their damage. A seat's other guns on the same trigger fire too: a Fletcher's second turret, the Prince of Wales's AA mounts.
+- Two seats with the same gun used one muzzle, the last drawn: a Fletcher's front guns fired from its stern turret. Each gun now has its own part, and kills go to the seat that fired. Checked where every shot of ten vehicles starts and points.
+- Both sweeps clean, 78 of 78. Not yet tried with the original client. Next: the hit mark in our own window, radio messages.
+
 ## 2026-12-26 — Shots go where the original shows them (E2)
 
 - The maintainer tried Midway again: ship at the shore, binoculars and the scout's camera are right, but hits were not shown and tanks seemed to aim wrong. We never told the client of a hit (a flag in the control object state); our shells lacked the 1.4 m/s upwards the original gives a tank's, so at 100 m they fell 1.4 m below what the client drew; every projectile had full gravity (a bazooka's rocket has 0.2); and the spread was random where the original takes it from the number of the player's action, the same on both sides.
-- All four follow the original's code now; its table of seeds is `rand()` from `srand(1)`, so nothing of the game is copied. Not yet tried with the original client.
-- Both sweeps clean, 78 of 78; the net one now also counts the hits told to clients. Next: the maintainer tries the mark, a tank and a rifle. Our own window draws no mark yet, and only one barrel of several fires.
+- All four follow the original's code now; its table of seeds is `rand()` from `srand(1)`, so nothing of the game is copied. The maintainer played Midway again with the original client: all right.
+- Both sweeps clean, 78 of 78; the net one now also counts the hits told to clients. Our own window draws no mark yet.
 
 ## 2026-12-26 — Scouts place the artillery's camera (E2)
 

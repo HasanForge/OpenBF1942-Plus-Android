@@ -31,14 +31,15 @@ Zoom (`HandFireArms`): `zoomFov` is the view's vertical field of view zoomed (ra
 
 `Projectile`: `material` (hit), `material2` (explosion; the damage file calls it splash damage), `timeToLive CRD_NONE/<s>/…`, `damageType`.
 
-The engine fires a vehicle's first `FireArms` with a projectile from that part's posed transform (turret and gun pitch included), along its local +z, from its `projectilePosition`.
+The engine fires all `FireArms` a seat has on the trigger pressed (a Fletcher's two front turrets, the Prince of Wales's four AA mounts), each with a projectile from that part's posed transform (turret and gun pitch included), along its local +z, from its `projectilePosition`.
 
 Flight (Mac client `FireArms::fireBarrel` and `PointPhysicsNode::updatePhysics`, the first the same in the Linux server; implemented):
 
 - Gravity is × the projectile's `gravityModifier` (default 1): 0 for bullets and aircraft guns, 0.2 bazooka and Panzerschreck, 0.5 Panzer IV and Chi-Ha, 1 Sherman, T-34, Tiger and ships' guns.
 - Each step of 1/30 s is four quarters that add speed, then position, and gravity set in one step acts from the next: the shot drops as if gravity began 0.875 steps after it left.
 - `addRootSpeed` (default 1; hand weapons set 0): the shot keeps the speed of the vehicle and gets 2 steps of gravity upwards (0.98 m/s). A soldier's resting body does carry those two steps downwards, a tank's does not (**checked** on the 2026-11-13 recording: a T-34 and a Panzer IV standing still have 0), so its shells rise by them. With the point above, a Sherman's shell (100 m/s) flies 1.4 m higher at 100 m than plain ballistics say; ours did not until 2026-12-26 and fell short of where the original client showed them.
-- Drag: only with the projectile's `drag` (bombs 0.08 at 250 kg, torpedoes, Katyusha rockets 1.0 at 20 kg): × π × bounding radius² / mass. Not implemented. Nor are the numbered barrels of `addFireArmsPosition`: we fire one shot from the part's middle, the original one from each or in turn (`setAsynchronyFire`).
+- Drag: only with the projectile's `drag` (bombs 0.08 at 250 kg, torpedoes, Katyusha rockets 1.0 at 20 kg): × π × bounding radius² / mass. Not implemented.
+- Barrels (`FireArms::Fire`, implemented): each `addFireArmsPosition <position> <yaw/pitch/roll>` is one, turned about the weapon's part and `position + projectilePosition` from it in its own axes. All fire at once and take a round each (fewer left: as many barrels as rounds); with `setAsynchronyFire 1` (torpedo tubes, Katyusha, B-17 bombs) one a shot, in turn. An aircraft's wing guns point 1–1.6° inwards and cross 70–125 m ahead.
 
 Told of hits: a **direct** hit that does damage marks the shooter's crosshair, on a soldier or on a vehicle that has a team (somebody's crew); a blast alone does not (`GameServer::giveDamage`, `game.serverHitIndication`, retail 1; how it travels: [network.md](network.md)). Our own window does not draw the mark yet.
 

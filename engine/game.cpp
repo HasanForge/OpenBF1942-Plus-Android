@@ -591,7 +591,7 @@ void Game::kill_line(const Killer* k, const std::string& victim) {
     note(k->name + " [" + k->weapon + "] " + victim, flag, k->team);
 }
 
-int Game::fire(const WeaponDef& w, const float pos[3], const float vel_in[3], int ignore_vehicle, int ignore_character, int tag) {
+int Game::fire(const WeaponDef& w, const float pos[3], const float vel_in[3], int ignore_vehicle, int ignore_character, int tag, int from_seat) {
     float vel[3] = {vel_in[0], vel_in[1], vel_in[2]}, carried[3] = {};
     if (ignore_vehicle >= 0 && w.root_speed) phys.velocity(ignore_vehicle, carried);
     for (int i = 0; i < 3; ++i) vel[i] += carried[i];
@@ -607,8 +607,8 @@ int Game::fire(const WeaponDef& w, const float pos[3], const float vel_in[3], in
         for (const Veh& v : vehicles)
             if (ignore_vehicle >= 0 && v.id == ignore_vehicle) {
                 k.weapon = display(v.name);
-                for (const Seat& st : v.seats)
-                    if (st.who != -2 && k.name.empty() && (st.weapon.name == w.name || st.alt.name == w.name))
+                if (const size_t s = static_cast<size_t>(from_seat); s < v.seats.size())
+                    if (const Seat& st = v.seats[s]; st.who != -2)
                         k.name = st.who == -1 ? opt.player_name : bots[static_cast<size_t>(st.who)].name, k.who = st.who;
             }
         // shortcut: entries are never removed per shot (splash hits several targets); cleared in bulk, so a shot
@@ -813,6 +813,7 @@ void Game::add_vehicle(const std::string& name, Mat4 world, int team_on) {
     for (const SeatDef& sd : def->seats) {
         Seat st;
         st.weapon = sd.weapon, st.pco = sd.name;
+        for (const SeatDef::Gun& g : sd.guns) st.guns.push_back({g, Mat4::identity(), false, 0});
         std::copy(sd.exit, sd.exit + 3, st.exit), std::copy(sd.pos, sd.pos + 3, st.pos);
         st.at = sd.at, st.show = sd.show;
         // Seat poses (animationStatesVehicle.con): a seat's own states, else sitting / standing by its flags.
@@ -822,7 +823,7 @@ void Game::add_vehicle(const std::string& name, Mat4 world, int team_on) {
         st.alt = sd.alt, st.alt_ammo = Ammo::full(sd.alt);
         v.seats.push_back(st);
     }
-    if (v.seats.empty()) v.seats.push_back(Seat{}), v.seats[0].weapon = def->weapon, v.seats[0].ammo = Ammo::full(def->weapon), std::copy(def->exit, def->exit + 3, v.seats[0].exit);
+    if (v.seats.empty()) v.seats.push_back(Seat{}), v.seats[0].weapon = def->weapon, v.seats[0].guns.push_back({{def->weapon, 0, false}, Mat4::identity(), false, 0}), v.seats[0].ammo = Ammo::full(def->weapon), std::copy(def->exit, def->exit + 3, v.seats[0].exit);
     // Ships carry spawn points (FletcherSoldierSpawn): owned by the spawner's team when it has teamOnVehicle 1.
     if (team_on > 0) {
         std::vector<NestedSpawn> found;
@@ -1167,13 +1168,14 @@ float shot_lift(const WeaponDef& w, bool aboard) {
 
 // FireArms::fireBarrel: the velocity gains the barrel's right and up axes x velocity / 100 x a uniform in
 // [-dev, dev] each, so dev is in cm per metre (its 100: the Mac client's constant).
-void deviate(float vel[3], float dev, std::mt19937& rng, int number) {
+void deviate(float vel[3], float dev, std::mt19937& rng, int number, const Mat4* axes) {
     if (!(dev > 0)) return;
     float s = std::sqrt(vel[0] * vel[0] + vel[2] * vel[2]), v = std::sqrt(s * s + vel[1] * vel[1]);
     if (!(v > 1e-6f)) return;
     float f[3] = {vel[0] / v, vel[1] / v, vel[2] / v};
     float r[3] = {s > 1e-6f ? vel[2] / s : 1.0f, 0, s > 1e-6f ? -vel[0] / s : 0.0f};  // horizontal, across the shot
     float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]};
+    if (axes) std::copy(axes->m, axes->m + 3, r), std::copy(axes->m + 4, axes->m + 7, u);
     float a, b;
     if (number >= 0) {
         shot_spread(number, a, b);
@@ -1293,15 +1295,7 @@ bool Game::drop(Veh& v, Seat& st, float t, int tm, int number) {
     const WeaponDef& w = st.alt;
     if (v.wrecked || w.name.empty() || t < st.next_alt || !st.alt_ammo.take(t)) return false;
     st.next_alt = t + w.interval;
-    Mat4 m = st.has_alt_muzzle ? st.alt_muzzle : phys.transform(v.id) * translate(0, -1.5f, 0);
-    float d[3] = {m.m[8], m.m[9], m.m[10]}, l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    float pos[3] = {m.m[12], m.m[13], m.m[14]}, vel[3] = {};
-    if (l > 1e-6f)
-        for (int i = 0; i < 3; ++i) vel[i] = d[i] / l * w.velocity;
-    deviate(vel, st.alt_dev.total, rng, number > 0 && !w.barrels ? number - 1 : number);
-    st.alt_dev.shot(w);
-    fire(w, pos, vel, v.id, -1, tm);
-    sounds.push_back({w.name, {pos[0], pos[1], pos[2]}, 100000 + 16 * v.id + static_cast<int>(&st - v.seats.data())});
+    volley(v, static_cast<size_t>(&st - v.seats.data()), true, tm, number);
     return true;
 }
 
@@ -1310,17 +1304,51 @@ bool Game::fire_seat(Veh& v, size_t s, int tm, float t, int number) {
     const WeaponDef& w = st.weapon;
     if (v.wrecked || w.name.empty() || t < st.next_fire || !st.ammo.take(t)) return false;
     st.next_fire = t + w.interval;
-    Mat4 m = st.has_muzzle ? st.muzzle : phys.transform(v.id);
-    float d[3] = {m.m[8], m.m[9], m.m[10]}, l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (!(l > 1e-6f)) return false;
-    float pos[3], vel[3];
-    for (int i = 0; i < 3; ++i) d[i] /= l, pos[i] = m.m[12 + i] + (st.has_muzzle ? m.m[i] * w.from[0] + m.m[4 + i] * w.from[1] + m.m[8 + i] * w.from[2] : d[i] * v.len), vel[i] = d[i] * w.velocity;
-    deviate(vel, st.dev.total, rng, number > 0 && !w.barrels ? number - 1 : number);
-    st.dev.shot(w);
-    fire(w, pos, vel, v.id, -1, tm);
-    effect(w.muzzle, pos, d, false);
-    sounds.push_back({w.name, {pos[0], pos[1], pos[2]}, 100000 + 16 * v.id + static_cast<int>(s)});
+    volley(v, s, false, tm, number);
     return true;
+}
+
+// FireArms::Fire and fireBarrel: all barrels at once, as many as there are rounds (the caller took the first), or one in
+// turn. shortcut: guns on one trigger share the first one's rounds, rate and spread; retail's are alike in all 78 levels.
+void Game::volley(Veh& v, size_t s, bool alt, int tm, int number, const float* off) {
+    Seat& st = v.seats[s];
+    const WeaponDef& first = alt ? st.alt : st.weapon;
+    Ammo& ammo = alt ? st.alt_ammo : st.ammo;
+    Deviation& dev = alt ? st.alt_dev : st.dev;
+    const int each = first.rounds_a_shot(), left = ammo.unlimited ? each : std::min(each, ammo.rounds + 1);
+    if (!ammo.unlimited) ammo.rounds = std::max(0, ammo.rounds - (each - 1));
+    float heard[3] = {};
+    bool any = false;
+    for (Gun& g : st.guns) {
+        if (g.alt != alt) continue;
+        const WeaponDef& w = g.def;
+        const Mat4 at = g.placed ? g.at : phys.transform(v.id) * (alt ? translate(0, -1.5f, 0) : translate(0, 0, v.len));
+        const int n = static_cast<int>(w.barrels.size());
+        for (int k = 0; k < (w.in_turn || !n ? 1 : std::min(n, left)); ++k) {
+            const int barrel = !n ? -1 : w.in_turn ? static_cast<int>(g.turn++ % static_cast<size_t>(n)) : k;
+            float p[3] = {w.from[0], w.from[1], w.from[2]};
+            Mat4 m = at;
+            if (n) {
+                const WeaponDef::Barrel& b = w.barrels[static_cast<size_t>(barrel)];
+                m = at * rotation_ypr(b.rot[0], b.rot[1], b.rot[2]);
+                for (int i = 0; i < 3; ++i) p[i] += b.pos[i];
+            }
+            float pos[3], vel[3], d[3];
+            for (int i = 0; i < 3; ++i) {
+                pos[i] = m.m[12 + i] + m.m[i] * p[0] + m.m[4 + i] * p[1] + m.m[8 + i] * p[2];
+                d[i] = m.m[8 + i] + (off ? off[i] : 0.0f);
+            }
+            const float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (!(l > 1e-6f)) continue;
+            for (int i = 0; i < 3; ++i) d[i] /= l, vel[i] = d[i] * w.velocity;
+            deviate(vel, dev.total, rng, number < 0 ? -1 : std::max(0, number + barrel), &m);
+            fire(w, pos, vel, v.id, -1, tm, static_cast<int>(s));
+            effect(w.muzzle, pos, d, false);
+            if (!any) std::copy(pos, pos + 3, heard), any = true;
+        }
+    }
+    dev.shot(first);
+    if (any) sounds.push_back({first.name, {heard[0], heard[1], heard[2]}, 100000 + 16 * v.id + static_cast<int>(s)});
 }
 
 void Game::fire(float t) {
@@ -1825,13 +1853,28 @@ Mat4 Game::seated(int veh, const Seat& st) const {
 }
 
 void Game::refresh_muzzles(Veh& v) {  // as pose() does, for runs that do not draw
+    std::vector<Node> nodes;
     std::vector<DrawItem> parts = build_object(con, vfs, v.name, phys.transform(v.id), skipped,
-                                               [&](const std::string& n, int o) { return phys.joint(v.id, n, o); });
-    for (const DrawItem& d : parts)
-        for (Seat& st : v.seats) {
-            if (!st.weapon.name.empty() && d.owner == st.weapon.name) st.muzzle = d.world, st.has_muzzle = true;
-            if (!st.alt.name.empty() && d.owner == st.alt.name) st.alt_muzzle = d.world, st.has_alt_muzzle = true;
-        }
+                                               [&](const std::string& n, int o) { return phys.joint(v.id, n, o); }, nullptr, false, &nodes);
+    place_guns(v, nodes, parts);
+}
+
+// Seats may hold the same weapon (a destroyer's front and rear turrets): each takes its own visit of the template.
+void Game::place_guns(Veh& v, const std::vector<Node>& nodes, const std::vector<DrawItem>& parts) {
+    std::map<std::string, int> seen;
+    for (const Node& n : nodes) {
+        if (n.type != "firearms") continue;
+        const int nth = seen[n.name]++;
+        for (Seat& st : v.seats)
+            for (Gun& g : st.guns)
+                if (g.nth == nth && g.def.name == n.name) g.at = n.world, g.placed = true;
+    }
+    for (Seat& st : v.seats) {
+        const auto g = std::find_if(st.guns.begin(), st.guns.end(), [](const Gun& x) { return !x.alt; });
+        if (g == st.guns.end() || !g->placed) continue;
+        st.muzzle = g->at;
+        st.has_muzzle = st.has_muzzle || std::any_of(parts.begin(), parts.end(), [&](const DrawItem& d) { return d.owner == g->def.name; });
+    }
 }
 
 // A bot with nothing to shoot boards a vehicle within 10 m: an empty land vehicle's driver seat, or a free armed
@@ -1964,16 +2007,9 @@ void Game::crew(Bot& b, float t, float step, const float* target, int target_veh
             float tol = v.plane && b.vseat == 0 ? 6.0f : 3.0f;  // a pilot's fixed guns: a wider cone (guessed)
             if (std::fabs(yaw_err) < tol && std::fabs(pitch_err) < tol && dist < 250 && t >= st.next_fire && st.ammo.take(t)) {
                 st.next_fire = t + st.weapon.interval * (st.weapon.interval > 1 ? 1.0f : 2.0f);
-                float l = dist;
                 std::normal_distribution<float> err(0.0f, 0.01f * aim_scale(opt.ai_skill));
-                float dir[3] = {f[0] / fl + err(rng), f[1] / fl + err(rng), f[2] / fl + err(rng)}, pos[3], vel[3];
-                l = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-                for (int i = 0; i < 3; ++i) pos[i] = o[i] + dir[i] / l * 1.0f, vel[i] = dir[i] / l * st.weapon.velocity;
-                const WeaponDef& w = st.weapon;
-                deviate(vel, st.dev.total, rng);  // the weapon's, on top of the aim error
-                st.dev.shot(w);
-                fire(w, pos, vel, v.id, -1, b.team);
-                sounds.push_back({w.name, {pos[0], pos[1], pos[2]}, 100000 + 16 * v.id + b.vseat});
+                const float off[3] = {err(rng), err(rng), err(rng)};
+                volley(v, static_cast<size_t>(b.vseat), false, b.team, -1, off);
                 b.last_shot = t;
             }
         }
@@ -2886,7 +2922,7 @@ void Game::demo_vehicle() {
         if (v.plane) phys.drive(v.id, i < 120 ? 0.0f : 1.0f, 0, i >= 720 && i < 960 ? -0.4f : 0.0f);
         else phys.drive(v.id, i < 120 ? 0.0f : 1.0f, i < 240 || opt.fire_ahead ? 0.0f : 1.0f);
         if (!opt.fire_ahead) phys.look(v.id, i >= 120 ? 1.0f : 0.0f, i >= 120 ? -1.0f : 0.0f);  // turrets swing round, guns up
-        if (i >= 120 && i % 20 == 0) fire(static_cast<float>(i) / 60.0f);
+        if (i >= 120 && i % 20 == 0) refresh_muzzles(vehicles[static_cast<size_t>(cur)]), fire(static_cast<float>(i) / 60.0f);
         phys.step(1.0f / 60);
         apply_hits();
         armor_effects();
@@ -2917,7 +2953,8 @@ void Game::pose() {
         std::vector<Node> nodes;
         std::vector<DrawItem> parts = build_object(con, vfs, v.name, v.wrecked ? hidden : t, skipped,
                                                    [&](const std::string& n, int o) { return phys.joint(v.id, n, o); },
-                                                   nullptr, false, mine ? &nodes : nullptr);
+                                                   nullptr, false, &nodes);
+        place_guns(v, nodes, parts);
         if (mine) {  // the seat's eye: the first Camera below its PlayerControlObject, not inside another seat's
             has_eye_ = false;
             const std::string want = seat >= 0 && static_cast<size_t>(seat) < v.seats.size() ? v.seats[static_cast<size_t>(seat)].pco : "";
@@ -2943,14 +2980,10 @@ void Game::pose() {
                 const Mat4& w = parts[i].world;
                 float dx = w.m[12] - eye_.m[12], dy = w.m[13] - eye_.m[13], dz = w.m[14] - eye_.m[14];
                 bool keep = (parts[i].cockpit == 2 && dx * dx + dy * dy + dz * dz < 9) ||
-                            (my_seat && (parts[i].owner == my_seat->weapon.name || parts[i].owner == my_seat->alt.name));
+                            (my_seat && std::any_of(my_seat->guns.begin(), my_seat->guns.end(), [&](const Gun& g) { return parts[i].owner == g.def.name; }));
                 if (!keep) scene[v.first + i].world = hidden;
             } else if (parts[i].cockpit == 2) {
                 scene[v.first + i].world = hidden;
-            }
-            for (Seat& st : v.seats) {
-                if (!st.weapon.name.empty() && parts[i].owner == st.weapon.name) st.muzzle = parts[i].world, st.has_muzzle = true;
-                if (!st.alt.name.empty() && parts[i].owner == st.alt.name) st.alt_muzzle = parts[i].world, st.has_alt_muzzle = true;
             }
         }
         std::vector<DrawItem> wreck = build_object(con, vfs, v.name, v.wrecked ? t : hidden, skipped, nullptr, nullptr, true);

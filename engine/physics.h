@@ -77,7 +77,10 @@ struct WeaponDef {
     float gravity = 1;                  // projectile gravityModifier: x the world gravity (bullets 0, a bazooka's rocket 0.2)
     float from[3] = {};                 // projectilePosition: where the shot leaves, on the weapon
     bool root_speed = true;             // addRootSpeed: the shot keeps the speed of what carries the weapon
-    bool barrels = false;               // addFireArmsPosition: numbered barrels (shot_spread counts by them)
+    struct Barrel { float pos[3] = {}, rot[3] = {}; };
+    std::vector<Barrel> barrels;        // addFireArmsPosition: numbered barrels, on the weapon (yaw / pitch / roll)
+    bool in_turn = false;               // setAsynchronyFire: one barrel a shot, in turn; else all at once, a round each
+    int rounds_a_shot() const { return in_turn ? 1 : std::max(1, static_cast<int>(barrels.size())); }
     int material = 0, material2 = -1;   // projectile hit and explosion materials (damage table)
     int item = 0;                       // itemIndex: the number key that takes it in hand
     int mag_size = 0, mags = 0;         // magSize, numOfMag (0: unlimited)
@@ -109,6 +112,8 @@ struct SeatDef {
     std::string name;            // lower-case PlayerControlObject template
     WeaponDef weapon;            // its first FireArms on the fire trigger; empty name: unarmed
     WeaponDef alt;               // its first FireArms on the alternate trigger (a bomb rack); empty name: none
+    struct Gun { WeaponDef def; int nth = 0; bool alt = false; };  // nth: which visit of its template (as JointFn)
+    std::vector<Gun> guns;       // all its FireArms: those on one trigger fire together (a destroyer's two turrets)
     float exit[3] = {-2, 0, 0};  // setSoldierExitLocation, vehicle space
     float pos[3] = {};           // its SeatObject, vehicle space (at rest)
     Mat4 at = Mat4::identity();  // the SeatObject's transform, vehicle space
