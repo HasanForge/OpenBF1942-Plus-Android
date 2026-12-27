@@ -819,6 +819,10 @@ int main() {
         tower.mass = 100000, tower.fixed = true;
         for (int i = 0; i < 8; ++i) tower.hull.insert(tower.hull.end(), {i & 1 ? 7.f : -7.f, i & 2 ? 9.f : 0.f, i & 4 ? 7.f : -7.f});
         phys.add_vehicle(tower, translate(96, 0, 96));
+        const float beside[3] = {103.5f, 8.5f, 96};  // in the air next to it: on it, not down there
+        float on[3];
+        phys.free_place(beside, true, on);
+        assert(on[0] < 103.1f && on[1] > 8.95f && on[1] < 9.3f);
         at.clear();
         for (int i = 0; i < 20; ++i) {
             const float in[3] = {96, 1.5f, 96};
@@ -828,6 +832,33 @@ int main() {
             for (const auto& o : at) assert(std::hypot(q[0] - o[0], q[2] - o[2]) > 0.59f);
             at.push_back({q[0], q[1], q[2]}), phys.add_character(q[0], q[1], q[2]);
         }
+    }
+
+    // A deck under way: who appears on it or jumps on it goes with it; who stands in its way does not.
+    {
+        Heightmap hm;
+        hm.n = 32, hm.y_scale = 1, hm.h.assign(32 * 32, 0);
+        Physics phys(hm, 512, -1);
+        VehicleDef raft;
+        raft.mass = 100000;
+        for (int i = 0; i < 8; ++i) raft.hull.insert(raft.hull.end(), {i & 1 ? 10.f : -10.f, i & 2 ? 3.f : 0.f, i & 4 ? 10.f : -10.f});
+        const int ch = phys.add_character(20, 0, 20), other = phys.add_character(200, 0, 100);
+        for (int i = 0; i < 10; ++i) phys.step(1.0f / 60);  // on the ground, which must not hold him later
+        assert(phys.character_on_ground(ch));
+        const int id = phys.add_vehicle(raft, translate(100, 5, 100));
+        phys.set_velocity(id, 15, 0, 0);
+        phys.place_character(ch, 100, 8.2f, 100, id);
+        assert(phys.rides(ch, id) && !phys.rides(other, id));
+        for (int i = 0; i < 90; ++i) {
+            phys.set_velocity(id, 15, 0, 0);
+            if (i == 30) assert(phys.character_on_ground(ch)), phys.walk(ch, 0, 0, true);
+            phys.step(1.0f / 60);
+            if (i == 45) assert(!phys.character_on_ground(ch));
+            assert(phys.rides(ch, id));
+        }
+        float p[3];
+        phys.character_position(ch, p);
+        assert(std::fabs(p[0] - phys.transform(id).m[12]) < 0.5f && p[0] > 115);
     }
 
     // Parachute: falls freely, then settles near sqrt(g / k) = 7.83 m/s for k = 24 / 100; landing speed reported once.

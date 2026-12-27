@@ -41,6 +41,7 @@ using namespace JPH;
 namespace {
 
 constexpr float kStep = 1.0f / 60.0f;
+constexpr float kMaxSlope = 50;  // degrees a soldier can stand on
 constexpr ObjectLayer kStatic = 0, kMoving = 1;
 
 struct BpLayers final : BroadPhaseLayerInterface {
@@ -558,6 +559,7 @@ struct Physics::Impl {
     struct Soldier {
         Ref<CharacterVirtual> ch;
         Vec3 want = Vec3::sZero();
+        Vec3 carry = Vec3::sZero();  // horizontal velocity of what it last stood on: kept in the air
         bool jump = false, active = true;
         int posture = 0;
         float chute = 0;    // parachute drag per mass; 0 closed
@@ -1381,9 +1383,10 @@ void Physics::Impl::soldier(Soldier& s) {
         if (s.fall > 0) s.landing = s.fall, s.fall = 0;
         s.chute = 0;
         v = ch.GetGroundVelocity();
+        s.carry = Vec3(v.GetX(), 0, v.GetZ());
         if (s.jump) v += Vec3(0, 5.1f, 0), ++s.jumps;
     } else {
-        v += g * kStep;
+        v += s.carry + g * kStep;
         if (s.chute > 0 && v.GetY() < 0) v.SetY(v.GetY() + s.chute * v.GetY() * v.GetY() * kStep);  // drag up, against the fall
         s.fall = std::max(0.0f, -v.GetY());
     }
@@ -1411,11 +1414,12 @@ void Physics::Impl::soldier(Soldier& s) {
             else if (wl > 0.5f && !grounded) v = Vec3(0, -2.5f, 0), s.ladder = -1, move = Vec3::sZero();
             else if (!grounded) v = Vec3::sZero(), s.ladder = 2;
             else break;
-            s.fall = 0, s.jump = false;
+            s.fall = 0, s.jump = false, s.carry = Vec3::sZero();
             break;
         }
     }
     s.swimming = feet < water - (s.swimming ? 1.1f : 1.3f);  // around the 1.4 m hold depth, with a margin against flicker
+    if (s.swimming) s.carry = Vec3::sZero();
     if (feet < water - 1.4f) v.SetY(std::max(v.GetY(), (water - 1.4f - feet) * 2.0f)), s.fall = 0, s.chute = 0;  // swim: head above the surface
     s.jump = false;
     ch.SetLinearVelocity(v + move);
@@ -1461,7 +1465,7 @@ bool Physics::set_posture(int character, int posture) {
 int Physics::add_character(float x, float y, float z) {
     Ref<CharacterVirtualSettings> cs = new CharacterVirtualSettings();
     cs->mShape = soldier_shape(0);
-    cs->mMaxSlopeAngle = DegreesToRadians(50.0f);
+    cs->mMaxSlopeAngle = DegreesToRadians(kMaxSlope);
     cs->mInnerBodyShape = cs->mShape;  // a body in the broad phase, so projectiles can hit soldiers
     cs->mInnerBodyLayer = kMoving;
     Impl::Soldier s;
@@ -1496,17 +1500,21 @@ void Physics::steer(int character, float vx, float vz, bool jump, float dt) {
     s.jump = s.jump || jump;
 }
 
-void Physics::place_character(int character, float x, float y, float z) {
+void Physics::place_character(int character, float x, float y, float z, int aboard) {
     auto& s = p_->soldiers.at(static_cast<size_t>(character));
     s.want = Vec3::sZero();
     s.ch->SetPosition(RVec3(x, y, z));
-    s.ch->SetLinearVelocity(Vec3::sZero());
+    const Vec3 v = aboard < 0 ? Vec3::sZero() : p_->sys.GetBodyInterface().GetPointVelocity(p_->vehicles.at(static_cast<size_t>(aboard)).id, RVec3(x, y, z));
+    s.carry = Vec3(v.GetX(), 0, v.GetZ());
+    s.ch->SetLinearVelocity(v);
+    s.fall = 0;  // nor the ground, and its motion, of where he was
+    s.ch->RefreshContacts(p_->sys.GetDefaultBroadPhaseLayerFilter(kMoving), p_->sys.GetDefaultLayerFilter(kMoving), {}, {}, p_->temp);
 }
 
 void Physics::move_character(int character, const float pos[3], const float velocity[3]) {
     auto& s = p_->soldiers.at(static_cast<size_t>(character));
     s.ch->SetPosition(RVec3(pos[0], pos[1], pos[2]));
-    const Vec3 v(velocity[0], velocity[1], velocity[2]), deck = s.ch->IsSupported() ? s.ch->GetGroundVelocity() : Vec3::sZero();
+    const Vec3 v(velocity[0], velocity[1], velocity[2]), deck = s.ch->IsSupported() ? s.ch->GetGroundVelocity() : s.carry;
     s.ch->SetLinearVelocity(v);
     s.want = Vec3(v.GetX() - deck.GetX(), 0, v.GetZ() - deck.GetZ());  // what it stands on carries it as well
 }
@@ -1516,11 +1524,14 @@ void Physics::free_place(const float p[3], bool aboard, float out[3]) const {
     AllBut world;
     for (const Impl::Soldier& s : p_->soldiers) world.ids.push_back(s.ch->GetInnerBodyID());
     const NarrowPhaseQuery& q = p_->sys.GetNarrowPhaseQuery();
-    float at = 1;  // how far along the last ray something was
+    float at = 1;       // how far along the last ray something was
+    bool flat = false;  // and whether he can stand on it
     auto ray = [&](const Vec3& a, const Vec3& d) {
         RayCastResult hit;
         const bool any = q.CastRay(RRayCast{RVec3(a), d}, hit, {}, {}, world);
-        at = hit.mFraction;
+        at = hit.mFraction, flat = false;
+        if (BodyLockRead lock(p_->sys.GetBodyLockInterface(), hit.mBodyID); any && lock.Succeeded())
+            flat = lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, RVec3(a + at * d)).GetY() > std::cos(DegreesToRadians(kMaxSlope));
         return any;
     };
     const Ref<Shape> shape = soldier_shape(0);
@@ -1536,11 +1547,12 @@ void Physics::free_place(const float p[3], bool aboard, float out[3]) const {
         });
     };
     const Vec3 from(p[0], p[1], p[2]), up(0, 1, 0);
-    bool inside = aboard && !fits(from, SpecifiedObjectLayerFilter(kMoving));
+    // In the hull, or over a slope or the sea beside it (rooms and galleries ours has not).
+    bool inside = aboard && (!fits(from, SpecifiedObjectLayerFilter(kMoving)) || !ray(from + up, -5 * up) || !flat);
     if (!inside && !taken(from)) return;
     bool ground = inside || ray(from + up, -2 * up);  // false in the air: paratroopers
     // The first place found; `lowest`: of all, the lowest. The ground is looked for from `above` p to a metre below it.
-    auto find = [&](int first, int last, float above, bool lowest) {
+    auto find = [&](int first, int last, float above, bool lowest, bool steep) {
         bool found = false;
         for (int ring = first; ring <= last; ++ring)
             for (int i = 0; i < std::max(1, 6 * ring); ++i) {
@@ -1549,8 +1561,8 @@ void Physics::free_place(const float p[3], bool aboard, float out[3]) const {
                 if (!inside && ray(from + up, side)) continue;  // behind a wall
                 Vec3 to = from + side;
                 if (ground) {
-                    if (!ray(to + above * up, -(above + 1) * up) || at == 0) continue;  // none, or still in the hull up there
-                    to += (above - at * (above + 1) + (lowest ? 1.0f : 0.2f)) * up;     // clear of a slope; up there of any
+                    if (!ray(to + above * up, -(above + 1) * up) || at == 0 || !(flat || steep)) continue;  // none, or still in the hull up there
+                    to += (above - at * (above + 1) + (flat ? 0.2f : 1.0f)) * up;  // clear of the slope
                 }
                 if ((found && to.GetY() >= out[1]) || taken(to) || !fits(to)) continue;
                 out[0] = to.GetX(), out[1] = to.GetY(), out[2] = to.GetZ();
@@ -1559,9 +1571,9 @@ void Physics::free_place(const float p[3], bool aboard, float out[3]) const {
             }
         return found;
     };
-    if (!inside && (find(1, 4, 1, false) || !aboard)) return;
+    if (!inside && (find(1, 4, 1, false, true) || !aboard)) return;
     inside = ground = true;  // a ship's corner full of people is left the same way
-    if (!find(0, 8, 3, false)) find(0, 8, 40, true);  // deep in a bridge: up on it
+    if (!find(0, 8, 3, false, false) && !find(0, 8, 40, true, false)) find(0, 8, 40, true, true);  // deep in a bridge: up on it
 }
 
 void Physics::set_character_active(int character, bool active) {
@@ -1581,6 +1593,12 @@ void Physics::character_position(int character, float out[3]) const {
 void Physics::character_velocity(int character, float out[3]) const {
     Vec3 v = p_->soldiers.at(static_cast<size_t>(character)).ch->GetLinearVelocity();
     out[0] = v.GetX(), out[1] = v.GetY(), out[2] = v.GetZ();
+}
+
+bool Physics::rides(int character, int vehicle) const {
+    const auto& s = p_->soldiers.at(static_cast<size_t>(character));
+    const Vec3 by = p_->sys.GetBodyInterface().GetPointVelocity(p_->vehicles.at(static_cast<size_t>(vehicle)).id, s.ch->GetPosition()) - s.carry;
+    return std::hypot(by.GetX(), by.GetZ()) < 3;
 }
 
 bool Physics::character_on_ground(int character) const { return p_->soldiers.at(static_cast<size_t>(character)).ch->IsSupported(); }

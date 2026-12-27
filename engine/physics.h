@@ -269,8 +269,9 @@ public:
     void walk(int character, float vx, float vz, bool jump);  // wanted horizontal velocity, m/s
     // The same for a person's soldier, once per step: its feet and the air limit how fast it gets there.
     void steer(int character, float vx, float vz, bool jump, float dt);
-    void place_character(int character, float x, float y, float z);
+    void place_character(int character, float x, float y, float z, int aboard = -1);  // aboard: the vehicle it moves with
     void move_character(int character, const float pos[3], const float velocity[3]);  // and it walks on at that velocity (world, as character_velocity)
+    bool rides(int character, int vehicle) const;  // carried along by it: on its deck, or in the air off it
     void set_character_active(int character, bool active);    // inactive: not simulated (in a vehicle)
     void kill_character(int character);                       // out of the world for good (shots pass)
     void character_position(int character, float out[3]) const;

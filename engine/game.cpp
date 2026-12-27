@@ -994,8 +994,8 @@ void Game::move_spawns() {
 void Game::appear(int character, const SpawnPt& sp) {
     const float at[3] = {sp.pos[0], sp.pos[1] + 0.2f, sp.pos[2]};
     float free[3];
-    phys.free_place(at, sp.veh >= 0, free);
-    phys.place_character(character, free[0], free[1], free[2]);
+    phys.free_place(at, sp.veh >= 0 && !sp.para, free);
+    phys.place_character(character, free[0], free[1], free[2], sp.veh >= 0 ? vehicles[static_cast<size_t>(sp.veh)].id : -1);
     phys.set_character_active(character, true);
     if (sp.para && chute_k > 0) phys.open_parachute(character, chute_k);
 }
@@ -1829,14 +1829,14 @@ void Game::apply_hits() {
         for (auto& [ch, bot] : walkers) {
             float p[3], cv[3];
             phys.character_position(ch, p);
-            phys.character_velocity(ch, cv);  // riders on a deck or in a landing craft move with it: no hit
+            phys.character_velocity(ch, cv);
             float rv[3] = {vel[0] - cv[0], vel[1] - cv[1], vel[2] - cv[2]};
             float sp = std::sqrt(rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]);
             if (sp < 3) continue;
             float r[3] = {p[0] - m.m[12], p[1] - m.m[13], p[2] - m.m[14]}, l[3];
             for (int a = 0; a < 3; ++a) l[a] = m.m[4 * a] * r[0] + m.m[4 * a + 1] * r[1] + m.m[4 * a + 2] * r[2];  // into the hull frame
             bool inside = l[0] > lo[0] - 0.4f && l[0] < hi[0] + 0.4f && l[2] > lo[2] - 0.4f && l[2] < hi[2] + 0.4f && l[1] > lo[1] - 1.8f && l[1] < hi[1] + 0.4f;
-            if (!inside || r[0] * rv[0] + r[1] * rv[1] + r[2] * rv[2] <= 0) continue;
+            if (!inside || phys.rides(ch, v.id) || r[0] * rv[0] + r[1] * rv[1] + r[2] * rv[2] <= 0) continue;
             auto last = run_over_at_.find(ch);
             if (last != run_over_at_.end() && now - last->second < 1) continue;
             run_over_at_[ch] = now;

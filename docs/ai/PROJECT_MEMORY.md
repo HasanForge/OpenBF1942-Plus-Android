@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-27 — Spawning on a ship under way (E2)
+
+- The maintainer tried Midway with the original client: all well, but whoever appeared on a moving ship died at once. A soldier in the air lost the velocity of what he stood on, so the ship under him "ran him over" at 16 m/s; a jump on deck left him 26 m astern. He now keeps it, starts with it, and is never run over by what carries him.
+- Two more causes seen on the way: a soldier who came back still had the ground (and its motion) of where he died, and some points left him on a slope or over the sea beside our hull. 50 spawns and jumps on the ships of Midway and Wake at full speed: no one hurt or overboard.
+
 ## 2026-12-27 — Audit fixes: a server that stays up and keeps pace
 
 - One malformed payload left a dead place on the server (events added while they were read), one refused `sendto` stopped it, NaN from the network crashed a client, an unreadable options file was written back nearly empty. All four fixed with a test each; the first two repeated against a running `obf_server`.
