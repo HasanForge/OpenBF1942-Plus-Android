@@ -5,7 +5,7 @@ Append-only. Newest first. At most 3 bullets per stage.
 ## 2026-12-27 — Audit fixes: a server that stays up and keeps pace
 
 - One malformed payload left a dead place on the server (events added while they were read), one refused `sendto` stopped it, NaN from the network crashed a client, an unreadable options file was written back nearly empty. All four fixed with a test each; the first two repeated against a running `obf_server`.
-- 60 clients: Omaha's game took 27 of the 33 ms of a tick, Wake's 19. Whole waves appeared in one place inside a ship's hull and held each other there; they now appear side by side and are let out (0.8 and 0.9 ms). Packets are written by bytes: sending on Berlin 12 to 6 ms. Rejected: measuring an object's size without the control state (0.3 ms).
+- 60 clients: Omaha's game took 27 of the 33 ms of a tick, Wake's 19. Whole waves appeared in one place inside a ship's hull and held each other there; they now appear side by side, on the nearest deck or on top (0.8 ms both). Rejected: letting the physics push them out, which left a man deep in a hull there in 24 of 60 tries; the Windows tests showed it. Packets are written by bytes: sending on Berlin 12 to 6 ms. Rejected: measuring an object's size without the control state (0.3 ms).
 - One `Level` loads for all three executables, hidden wrecks are no longer rebuilt each frame, CI pins what it downloads. The refactor gave equal logs on 78 levels and equal pictures; both sweeps clean after the spawn change, 78 of 78.
 
 ## 2026-12-26 — Every barrel fires (E2)

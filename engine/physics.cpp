@@ -1419,25 +1419,8 @@ void Physics::Impl::soldier(Soldier& s) {
     if (feet < water - 1.4f) v.SetY(std::max(v.GetY(), (water - 1.4f - feet) * 2.0f)), s.fall = 0, s.chute = 0;  // swim: head above the surface
     s.jump = false;
     ch.SetLinearVelocity(v + move);
-    // Soldiers in the same place hold each other fast, so they pass through each other; one inside a hull passes through all
-    // he touches. Else those who appear in a ship's bridge, solid in our hull, would stay there (free_place finds no better
-    // place), where one alone is pushed out.
-    AllBut near, touching;
-    for (const Soldier& o : soldiers) {
-        const Vec3 d = Vec3(o.ch->GetPosition()) - Vec3(ch.GetPosition());
-        const float flat = d.GetX() * d.GetX() + d.GetZ() * d.GetZ();
-        if (!o.active || std::fabs(d.GetY()) > 2 || flat > 0.8f * 0.8f) continue;
-        touching.ids.push_back(o.ch->GetInnerBodyID());  // himself as well
-        if (flat < 0.3f * 0.3f) near.ids.push_back(o.ch->GetInnerBodyID());
-    }
-    bool in_hull = false;
-    if (touching.ids.size() > 1) {
-        AnyHitCollisionCollector<CollidePointCollector> hull;
-        sys.GetNarrowPhaseQuery().CollidePoint(ch.GetPosition() + Vec3(0, 1, 0), hull, {}, SpecifiedObjectLayerFilter(kMoving), touching);
-        in_hull = hull.HadHit();
-    }
     CharacterVirtual::ExtendedUpdateSettings es;
-    ch.ExtendedUpdate(kStep, g, es, sys.GetDefaultBroadPhaseLayerFilter(kMoving), sys.GetDefaultLayerFilter(kMoving), in_hull ? touching : near, {}, temp);
+    ch.ExtendedUpdate(kStep, g, es, sys.GetDefaultBroadPhaseLayerFilter(kMoving), sys.GetDefaultLayerFilter(kMoving), {}, {}, temp);
 }
 
 namespace {
@@ -1553,24 +1536,32 @@ void Physics::free_place(const float p[3], bool aboard, float out[3]) const {
         });
     };
     const Vec3 from(p[0], p[1], p[2]), up(0, 1, 0);
-    const bool inside = aboard && !fits(from, SpecifiedObjectLayerFilter(kMoving));
+    bool inside = aboard && !fits(from, SpecifiedObjectLayerFilter(kMoving));
     if (!inside && !taken(from)) return;
-    const bool ground = inside || ray(from + up, -2 * up);  // false in the air: paratroopers
-    const float above = inside ? 3.0f : 1.0f;               // the ground is looked for from there to a metre below p
-    for (int ring = inside ? 0 : 1; ring <= (inside ? 8 : 4); ++ring)
-        for (int i = 0; i < std::max(1, 6 * ring); ++i) {
-            const float a = 2 * JPH_PI * static_cast<float>(i) / static_cast<float>(std::max(1, 6 * ring)), r = 0.7f * static_cast<float>(ring);
-            const Vec3 side(r * std::sin(a), 0, r * std::cos(a));
-            if (!inside && ray(from + up, side)) continue;  // behind a wall
-            Vec3 to = from + side;
-            if (ground) {
-                if (!ray(to + above * up, -(above + 1) * up) || at == 0) continue;  // none, or still in the hull up there
-                to += (above - at * (above + 1) + 0.2f) * up;                       // clear of a slope
+    bool ground = inside || ray(from + up, -2 * up);  // false in the air: paratroopers
+    // The first place found; `lowest`: of all, the lowest. The ground is looked for from `above` p to a metre below it.
+    auto find = [&](int first, int last, float above, bool lowest) {
+        bool found = false;
+        for (int ring = first; ring <= last; ++ring)
+            for (int i = 0; i < std::max(1, 6 * ring); ++i) {
+                const float a = 2 * JPH_PI * static_cast<float>(i) / static_cast<float>(std::max(1, 6 * ring)), r = 0.7f * static_cast<float>(ring);
+                const Vec3 side(r * std::sin(a), 0, r * std::cos(a));
+                if (!inside && ray(from + up, side)) continue;  // behind a wall
+                Vec3 to = from + side;
+                if (ground) {
+                    if (!ray(to + above * up, -(above + 1) * up) || at == 0) continue;  // none, or still in the hull up there
+                    to += (above - at * (above + 1) + (lowest ? 1.0f : 0.2f)) * up;     // clear of a slope; up there of any
+                }
+                if ((found && to.GetY() >= out[1]) || taken(to) || !fits(to)) continue;
+                out[0] = to.GetX(), out[1] = to.GetY(), out[2] = to.GetZ();
+                if (!lowest) return true;
+                found = true;
             }
-            if (taken(to) || !fits(to)) continue;
-            out[0] = to.GetX(), out[1] = to.GetY(), out[2] = to.GetZ();
-            return;
-        }
+        return found;
+    };
+    if (!inside && (find(1, 4, 1, false) || !aboard)) return;
+    inside = ground = true;  // a ship's corner full of people is left the same way
+    if (!find(0, 8, 3, false)) find(0, 8, 40, true);  // deep in a bridge: up on it
 }
 
 void Physics::set_character_active(int character, bool active) {

@@ -815,26 +815,18 @@ int main() {
             assert(q[1] > 2.95f && q[1] < 3.3f && (!i || std::hypot(q[0] - 30, q[2] - 30) > 0.6f));
             phys.add_character(q[0], q[1], q[2]);
         }
-        VehicleDef tower;  // no place near enough: each is pushed out of the hull all the same, not held in it by the others
+        VehicleDef tower;  // no deck near enough: up on top, and not in each other
         tower.mass = 100000, tower.fixed = true;
         for (int i = 0; i < 8; ++i) tower.hull.insert(tower.hull.end(), {i & 1 ? 7.f : -7.f, i & 2 ? 9.f : 0.f, i & 4 ? 7.f : -7.f});
         phys.add_vehicle(tower, translate(96, 0, 96));
-        std::vector<int> crowd;
-        for (int i = 0; i < 12; ++i) {
-            const float in[3] = {96, 4.5f, 96};
+        at.clear();
+        for (int i = 0; i < 20; ++i) {
+            const float in[3] = {96, 1.5f, 96};
             float q[3];
             phys.free_place(in, true, q);
-            assert(std::equal(in, in + 3, q));
-            crowd.push_back(phys.add_character(q[0], q[1], q[2]));
-        }
-        for (int i = 0; i < 600; ++i) {
-            for (int c : crowd) phys.walk(c, 6, 0, false);
-            phys.step(1.0f / 60);
-        }
-        for (int c : crowd) {
-            float q[3];
-            phys.character_position(c, q);
-            assert(q[0] > 103);
+            assert(q[1] > 8.95f && q[1] < 10.1f);
+            for (const auto& o : at) assert(std::hypot(q[0] - o[0], q[2] - o[2]) > 0.59f);
+            at.push_back({q[0], q[1], q[2]}), phys.add_character(q[0], q[1], q[2]);
         }
     }
 

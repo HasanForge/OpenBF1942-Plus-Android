@@ -247,7 +247,7 @@ public:
     float distance(const float a[3], const float d[3], float far, int ignore_character) const;
     // Where a soldier can appear at p: there, or when another stands there the nearest free ground up to 2.8 m off, not
     // behind a wall. aboard: p belongs to a ship, whose hull of ours can be solid where the real one has a deck or a
-    // bridge: out of it, up to 3 m up and 5.6 m off. p itself when there is no such place.
+    // bridge: out of it, up to 3 m up and 5.6 m off, else on the lowest top over that. p itself when there is no place.
     void free_place(const float p[3], bool aboard, float out[3]) const;
     void projectiles(std::vector<float>& out) const;
     // Hull impacts of vehicles since the last call: against the terrain or a static object (wheels are rays and never
