@@ -27,6 +27,23 @@
 
 namespace obf {
 
+// A level as every executable loads it before making a Game of it. The Game keeps references into it.
+struct Level {
+    Vfs vfs;
+    TerrainInfo info;
+    Heightmap ground;
+    Con con{vfs};
+    std::vector<DrawItem> scene;
+    std::vector<SpawnPoint> spawns;
+    std::map<std::string, int> skipped;  // what could not be drawn, by reason (build_scene)
+
+    // objects false: the terrain alone, `con` left empty
+    Level(const std::string& dir, const std::string& mod, const std::string& name, const std::string& mode, bool objects = true);
+    Level(const Level&) = delete;
+    Level& operator=(const Level&) = delete;
+    void place();  // makes scene and spawns from con's instances again, after a change to them
+};
+
 struct GameOptions {
     std::string drive;       // --drive: a vehicle in front of the camera, driven unless playing
     std::string play;        // --play: team "1" / "2" or a soldier template
@@ -343,6 +360,7 @@ private:
         int material = 0;
         bool wrecked = false;
         size_t wreck_first = 0, wreck_parts = 0;  // the wreck detail level, drawn once destroyed
+        bool wreck_shown = true;                  // its items stand somewhere: until pose() first hides them, too
         std::vector<Seat> seats;                  // [0] the driver
         Mat4 start;  // where it was placed
         bool gear_down = true;  // aircraft landing gear
@@ -495,6 +513,7 @@ private:
     std::string primary(int tm, int kt) const;
     std::vector<std::string> kit_weapons(int tm, int kt) const;  // kit order, those with a projectile and medic packs
     int spawn_team(const SpawnPt& sp, int who) const;  // who: 1 the player, 2 a bot
+    void appear(int character, const SpawnPt& sp);
     std::map<int, int> group_team_, group_only_;  // group_only_: 1 onlyForHuman, 2 onlyForAI
     std::vector<std::pair<size_t, size_t>> ctf_items_;  // per CTF flag: first scene item, count
     std::map<std::string, int> tracer_rounds_;  // rounds fired, per weapon with a tracer template

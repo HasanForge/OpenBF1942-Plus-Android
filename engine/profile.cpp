@@ -8,8 +8,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <chrono>
-#include <thread>
+#include <optional>
 #include <sstream>
+#include <thread>
 #include <system_error>
 
 namespace obf {
@@ -23,11 +24,16 @@ std::string low(std::string s) {
     return s;
 }
 
-std::string read(const fs::path& p) {
+// "" for a missing file; none for one that is there and cannot be read whole: writing it back would lose its lines
+std::optional<std::string> read(const fs::path& p) {
+    std::error_code ec;
+    const auto size = fs::file_size(p, ec);
+    if (ec == std::errc::no_such_file_or_directory) return "";
+    if (ec) return std::nullopt;
+    std::string s(static_cast<size_t>(size), '\0');
     std::ifstream f(p, std::ios::binary);
-    std::ostringstream s;
-    s << f.rdbuf();
-    return s.str();
+    if (!f.read(s.data(), static_cast<std::streamsize>(s.size()))) return std::nullopt;
+    return s;
 }
 
 // Through a temporary file beside it, so that a failed write leaves the old file whole.
@@ -53,13 +59,13 @@ bool write(const fs::path& p, const std::string& text) {
 }  // namespace
 
 void Profiles::load() {
-    current = con_arg(read(settings / "Profile.con"), "game.setProfile");
+    current = con_arg(read(settings / "Profile.con").value_or(""), "game.setProfile");
     list.clear();
     std::error_code ec;
     for (fs::directory_iterator it(settings / "Profiles", ec), end; !ec && it != end; it.increment(ec)) {
         std::string folder = it->path().filename().string();
         if (!it->is_directory(ec) || low(folder) == "default") continue;  // Default: the template, not listed
-        std::string opts = read(it->path() / "GeneralOptions.con");
+        std::string opts = read(it->path() / "GeneralOptions.con").value_or("");
         std::string player = con_arg(opts, "game.setPlayerName");
         if (player.empty()) player = con_arg(opts, "PlayerName=");
         list.push_back({folder, player});
@@ -92,7 +98,9 @@ std::string Profiles::use(const std::string& name, const std::string& player) {
     for (char c : player)
         if (c != '"' && static_cast<unsigned char>(c) >= ' ') who += c;
     const std::string line = "game.setPlayerName \"" + who + "\"";
-    std::istringstream in(read(dir / "GeneralOptions.con"));
+    const std::optional<std::string> old = read(dir / "GeneralOptions.con");
+    if (!old) return "cannot read " + (dir / "GeneralOptions.con").string();
+    std::istringstream in(*old);
     std::string body;
     bool put = false;
     for (std::string l; std::getline(in, l);) {
@@ -120,14 +128,16 @@ std::string Profiles::use(const std::string& name, const std::string& player) {
 
 std::string Profiles::options(const std::string& file) const {
     for (const Entry& e : list)  // only a listed folder, so never a path
-        if (low(e.folder) == low(current)) return read(settings / "Profiles" / e.folder / file);
+        if (low(e.folder) == low(current)) return read(settings / "Profiles" / e.folder / file).value_or("");
     return "";
 }
 
 bool Profiles::set_options(const std::string& file, const std::vector<std::pair<std::string, std::string>>& values) {
     const auto e = std::find_if(list.begin(), list.end(), [&](const Entry& x) { return low(x.folder) == low(current); });
     if (e == list.end()) return false;
-    std::istringstream in(options(file));
+    const std::optional<std::string> old = read(settings / "Profiles" / e->folder / file);
+    if (!old) return false;
+    std::istringstream in(*old);
     std::string body;
     std::vector<bool> put(values.size());
     for (std::string l; std::getline(in, l);) {

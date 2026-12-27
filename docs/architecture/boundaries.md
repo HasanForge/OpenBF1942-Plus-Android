@@ -29,15 +29,15 @@
 | `engine/netgame.*` | networked play: the server's game as objects and events for each client (what changed, what was lost), people's actions into the game; the client's copy of it; `Follower` plays a client's game on it | `game`, `netconn`, `replica` |
 | `engine/sound.*` | template → sound script, file cache, plays on the mixer | `audio`, `conscript`, `vfs` |
 | `engine/effects.*` | effect templates, particle simulation, sprites to draw | `conscript`, `scene` (`parse_vec3`), `mat` |
-| `engine/game.*` | game layer: vehicles, soldiers, bots, weapons, damage, conquest, AI, demos, camera, HUD data | `physics`, `scene`, `sm`, `damage`, `conquest`, `sai`, `nav`, `effects`, `hud` (types), `conscript`, `terrain`, `vfs`, `mat` |
+| `engine/game.*` | game layer: `Level` (what every executable loads for a game), vehicles, soldiers, bots, weapons, damage, conquest, AI, demos, camera, HUD data | `physics`, `scene`, `sm`, `damage`, `conquest`, `sai`, `nav`, `effects`, `hud` (types), `conscript`, `terrain`, `vfs`, `mat` |
 | `engine/game_net.cpp` | part of `game`: people in the bots' places, driven by input, the state a server shows, and a client's game that shows it; knows nothing of the network | as `game` |
 | `engine/render.*` (library `obf_render`) | OpenGL renderer: terrain, meshes, skinning, sky, tracers, effect sprites, HUD and menu quads (a level-less renderer for the menus) | `game` (views), `hud`, `scene`, `sm`, `tm`, `anim`, `dds`, `conscript`, `terrain`, `vfs`, `mat`, epoxy |
 | `engine/sai.*` | strategic AI: areas, strategies, bot orders from the level's `ai/` scripts | `conscript` |
 | `engine/controls.*` | ControlMap key bindings from the profile scripts | std only |
 | `engine/profile.*` | player profiles in the install's `Settings` (read, created, used, deleted through temporary files) and the menu's `Profile/…` calls | `controls` (`con_arg`), `meme`, `menu` (types), `std::filesystem` |
 | `engine/mapview.cpp` | executable: arguments, window, input, audio device, loop; `--menu` the front end; `--connect` a game on a server | `game`, `netgame`, `netconn`, `render`, `sound`, `controls`, `menu`, `profile`, the loaders (`vfs`, `conscript`, `terrain`, `scene`), SDL2 |
-| `engine/sim.cpp` | executable `obf_sim`: the game without window or GL; `--net` a server and clients in one process | `game`, `netgame`, the loaders (`vfs`, `conscript`, `terrain`, `scene`) |
-| `engine/server.cpp` | executable `obf_server`: dedicated server and test client, headless | `netgame`, `netconn`, the loaders (`vfs`, `conscript`, `terrain`, `scene`) |
+| `engine/sim.cpp` | executable `obf_sim`: the game without window or GL; `--net` a server and clients in one process | `game`, `netgame`, `conscript` |
+| `engine/server.cpp` | executable `obf_server`: dedicated server and test client, headless | `game`, `netgame`, `netconn`, `vfs`, `conscript` |
 | `tools/*.py` | Python reference implementations | `rfa` ← `conscript` ← `sm`, `tm`, `anim`, `pathfinding`, `meme`, `bfnet` |
 
 ## Rules

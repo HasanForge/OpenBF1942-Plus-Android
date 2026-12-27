@@ -119,7 +119,11 @@ uint32_t BitReader::u(int n) {
     if (n < 0 || n > 32) throw std::runtime_error("bit reader: width over 32");
     if (static_cast<size_t>(n) > left()) throw std::runtime_error("bit reader: past the end");
     uint32_t v = 0;
-    for (int k = 0; k < n; ++k, ++pos_) v |= static_cast<uint32_t>((d_[pos_ >> 3] >> (pos_ & 7)) & 1) << k;
+    for (int k = 0; k < n;) {  // what is left of each byte
+        const int at = static_cast<int>(pos_ & 7), take = std::min(8 - at, n - k);
+        v |= ((static_cast<uint32_t>(d_[pos_ >> 3]) >> at) & ((1u << take) - 1)) << k;
+        k += take, pos_ += static_cast<size_t>(take);
+    }
     return v;
 }
 
@@ -133,6 +137,7 @@ float BitReader::f32() {
     uint32_t b = u(32);
     float f;
     std::memcpy(&f, &b, 4);
+    if (!std::isfinite(f)) throw std::runtime_error("bit reader: not a finite number");  // it would feed the game's sums and indices
     return f;
 }
 
@@ -167,9 +172,11 @@ std::string BitReader::string() {
 
 void BitWriter::u(uint32_t v, int n) {
     if (n < 0 || n > 32) throw std::runtime_error("bit writer: width over 32");
-    for (int k = 0; k < n; ++k, ++bits_) {
-        if ((bits_ >> 3) >= d_.size()) d_.push_back(0);
-        if ((v >> k) & 1) d_[bits_ >> 3] = static_cast<uint8_t>(d_[bits_ >> 3] | 1u << (bits_ & 7));
+    for (int k = 0; k < n;) {  // what fits in each byte
+        const int at = static_cast<int>(bits_ & 7), take = std::min(8 - at, n - k);
+        if (at == 0) d_.push_back(0);
+        d_.back() = static_cast<uint8_t>(d_.back() | ((v >> k) & ((1u << take) - 1)) << at);
+        k += take, bits_ += static_cast<size_t>(take);
     }
 }
 

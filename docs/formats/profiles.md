@@ -55,6 +55,7 @@ The original opens on the profile panel whether a profile exists or not: the `Pr
 
 `engine/profile.*`: `Profiles::load`, `use`, `remove` and `profile_call` (the functions above). `obf_mapview <BF1942_DIR> <mod> --menu` reads the profiles at the start and writes to the install as the original does; `--profiles <Settings dir>` points it at another folder (a copy, for tests). How the writes are kept safe:
 
+- an options file that is there and cannot be read is not written: `use` and `set_options` report the failure;
 - every file is written to `<file>.obf-tmp` and renamed over the old one, so a failed write leaves the old file whole;
 - a new profile is only created under `Profiles/`, from a name without path characters;
 - a delete takes only a folder from the list, never `Custom`, `Default` or the current profile (the last two are ours), not through a link, and only when its real parent is `Profiles/`.

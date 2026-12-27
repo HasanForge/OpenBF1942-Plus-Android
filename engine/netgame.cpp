@@ -464,6 +464,16 @@ void GameServer::welcome(Peer& p) {
     put(p, make(kTimerSync, {seconds, tick_ / 30}));
 }
 
+std::vector<Event> GameServer::receive(Server& link) {
+    std::vector<Event> done;
+    while (!link.events.empty()) {
+        const std::vector<Event> now = std::exchange(link.events, {});
+        for (const Event& e : now) receive(link, e);
+        done.insert(done.end(), now.begin(), now.end());
+    }
+    return done;
+}
+
 void GameServer::receive(Server& link, const Event& e) {
     auto at = std::find_if(peers_.begin(), peers_.end(), [&](const Peer& p) { return p.link == e.id; });
     if (e.kind == Event::Connected && at == peers_.end()) {

@@ -44,7 +44,7 @@ public:
     size_t pos() const { return pos_; }
     uint32_t u(int n);                      // n <= 32
     int32_t s(int n);                       // sign bit, then an (n - 1)-bit magnitude
-    float f32();                            // a raw IEEE float
+    float f32();                            // a raw IEEE float; throws when it is not finite
     float ufloat(int n) { return static_cast<float>(u(n)) / static_cast<float>((n >= 32 ? 0xffffffffu : (1u << n) - 1)); }
     float sfloat(int n) { return ufloat(n) * 2 - 1; }
     std::array<float, 4> quat(int n = 16);  // x, y, z, w: sign of w, then x, y, z as n-bit signed floats

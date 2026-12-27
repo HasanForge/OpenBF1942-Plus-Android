@@ -26,6 +26,21 @@ constexpr float kRunSpeed = 6.13f, kSideSpeed = 4.09f, kCrouchSpeed = 2.05f;
 
 }  // namespace
 
+Level::Level(const std::string& dir, const std::string& mod, const std::string& name, const std::string& mode, bool objects) {
+    vfs.mount_mod(dir, mod);
+    const std::vector<uint8_t> t = vfs.read("bf1942/levels/" + lower(name) + "/init/terrain.con");
+    info = parse_terrain_con(std::string(t.begin(), t.end()));
+    ground = load_heightmap(vfs.read(info.heightmap + ".raw"), info.y_scale);
+    if (!objects) return;
+    con.load_level(name, mode);
+    place();
+}
+
+void Level::place() {
+    spawns.clear(), skipped.clear();
+    scene = build_scene(con, vfs, skipped, hide_1p, &spawns);
+}
+
 void GameOptions::skirmish(int team, int skill, int ratio, int lives, int bots_percent) {
     static const int own[] = {1, 3, 1, 1}, enemy[] = {1, 4, 2, 3}, cost[] = {1, 5, 10, 20};
     const auto level = [](int v) { return static_cast<size_t>(std::clamp(v, 1, 4) - 1); };
@@ -423,8 +438,7 @@ Game::Game(const Vfs& vfs_, Con& con_, const Heightmap& hm_, const TerrainInfo& 
             if (spawn_team(sp, 1) == team) own.push_back(&sp);
         if (cx < 0 && player >= 0 && !own.empty()) {
             const SpawnPt* sp = own[std::uniform_int_distribution<size_t>(0, own.size() - 1)(rng)];
-            phys.place_character(player, sp->pos[0], sp->pos[1] + 0.2f, sp->pos[2]);
-            if (sp->para && chute_k > 0) phys.open_parachute(player, chute_k);
+            appear(player, *sp);
             cam.yaw = sp->yaw * 3.14159265f / 180.0f;
             std::printf("player starts on a team %d spawn point at %.0f %.0f %.0f\n", team, sp->pos[0], sp->pos[1], sp->pos[2]);
         }
@@ -974,6 +988,16 @@ void Game::move_spawns() {
         for (int i = 0; i < 3; ++i) sp.pos[i] = m.m[i] * sp.local[0] + m.m[4 + i] * sp.local[1] + m.m[8 + i] * sp.local[2] + m.m[12 + i];
         sp.yaw = std::atan2(m.m[8], m.m[10]) * 57.29578f;
     }
+}
+
+// A soldier at a spawn point, beside whoever still stands on it
+void Game::appear(int character, const SpawnPt& sp) {
+    const float at[3] = {sp.pos[0], sp.pos[1] + 0.2f, sp.pos[2]};
+    float free[3];
+    phys.free_place(at, sp.veh >= 0, free);
+    phys.place_character(character, free[0], free[1], free[2]);
+    phys.set_character_active(character, true);
+    if (sp.para && chute_k > 0) phys.open_parachute(character, chute_k);
 }
 
 int Game::spawn_team(const SpawnPt& sp, int who) const {
@@ -2207,9 +2231,7 @@ void Game::think(float t, float step) {
     };
     if (player >= 0 && player_dead && t >= respawn_at && !game.winner)
         if (const SpawnPt* sp = owned_spawn(team, 1)) {
-            phys.place_character(player, sp->pos[0], sp->pos[1] + 0.2f, sp->pos[2]);
-            phys.set_character_active(player, true);
-            if (sp->para && chute_k > 0) phys.open_parachute(player, chute_k);
+            appear(player, *sp);
             player_dead = false, player_hp = hitpoints(soldier_tmpl), cam.yaw = sp->yaw * 3.14159265f / 180.0f;
             refill_loadout();
             if (phys.set_posture(player, 0)) posture = 0, lying = false;
@@ -2222,16 +2244,14 @@ void Game::think(float t, float step) {
         if (!sp) continue;
         if (b.human) equip(b), b.wants_spawn = b.lying = false, b.pitch = 0;
         ++b.life;
-        phys.place_character(b.ch, sp->pos[0], sp->pos[1] + 0.2f, sp->pos[2]);
-        phys.set_character_active(b.ch, true);
-        if (sp->para && chute_k > 0) phys.open_parachute(b.ch, chute_k);
+        appear(b.ch, *sp);
         b.dead = false, b.hp = hitpoints(b.tmpl), b.yaw = sp->yaw, b.target = -2, b.seen_at = -1;
         b.ammo = Ammo::full(b.weapon), b.grenades = Ammo::full(b.grenade), b.side_ammo = Ammo::full(b.sidearm);
         b.dev = {}, b.pace[0] = b.pace[1] = 0;
         b.mines = Ammo::full(b.mine), b.packs = Ammo::full(b.pack);
         if (phys.set_posture(b.ch, 0)) b.posture = 0;
         b.veh = b.vseat = -1, b.want_veh = -1, b.path.clear(), b.path_goal = -1;
-        std::copy(sp->pos, sp->pos + 3, b.pos);
+        phys.character_position(b.ch, b.pos);
     }
     float ppos[3] = {};
     int pveh = -1;
@@ -2986,6 +3006,8 @@ void Game::pose() {
                 scene[v.first + i].world = hidden;
             }
         }
+        if (!v.wrecked && !v.wreck_shown) continue;  // hidden already
+        v.wreck_shown = v.wrecked;
         std::vector<DrawItem> wreck = build_object(con, vfs, v.name, v.wrecked ? t : hidden, skipped, nullptr, nullptr, true);
         for (size_t i = 0; i < wreck.size() && i < v.wreck_parts; ++i) scene[v.wreck_first + i].world = wreck[i].world;
     }
@@ -3111,12 +3133,8 @@ std::string Game::minimap_icon(const std::string& tmpl, float* size) const {
     if (const ConObject* t = object_template(tmpl))
         for (auto& [k, a] : t->props) {
             if (a.empty()) continue;
-            if (k == "setminimapicon") {
-                std::string f = lower(a[0]);
-                f.erase(std::remove(f.begin(), f.end(), '"'), f.end());
-                if (auto dot = f.rfind('.'); dot != std::string::npos) f.erase(dot);
-                tex = "menu/texture/" + f;
-            } else if (k == "setminimapiconsize" && size) {
+            if (k == "setminimapicon") tex = menu_texture(a[0]);
+            else if (k == "setminimapiconsize" && size) {
                 float v = static_cast<float>(std::atof(a[0].c_str()));
                 if (std::isfinite(v) && v > 0 && v <= 128) *size = v;
             }
@@ -3167,24 +3185,13 @@ HudInfo Game::hud_info() const {
     if (const ConObject* st = object_template(soldier_tmpl)) {
         const char* want = cur < 0 && posture == 2 ? "setsoldierproneicon" : cur < 0 && posture == 1 ? "setsoldiercrouchicon" : "setsoldierstandingicon";
         for (auto& [k, a] : st->props)
-            if (k == want && !a.empty()) {
-                std::string f = lower(a[0]);
-                f.erase(std::remove(f.begin(), f.end(), '"'), f.end());
-                if (auto dot = f.rfind('.'); dot != std::string::npos) f.erase(dot);
-                h.soldier_icon = "menu/texture/" + f;
-            }
+            if (k == want && !a.empty()) h.soldier_icon = menu_texture(a[0]);
     }
     if (const ConObject* w = cur < 0 ? object_template(hand.name) : nullptr)
         for (auto& [k, a] : w->props) {
             if (a.empty()) continue;
-            auto path = [](std::string f) {
-                f = lower(f);
-                f.erase(std::remove(f.begin(), f.end(), '"'), f.end());
-                if (auto dot = f.rfind('.'); dot != std::string::npos) f.erase(dot);
-                return "menu/texture/" + f;
-            };
-            if (k == "setammobar") h.ammo_empty = path(a[0]);
-            else if (k == "setammobarfill") h.ammo_full = path(a[0]);
+            if (k == "setammobar") h.ammo_empty = menu_texture(a[0]);
+            else if (k == "setammobarfill") h.ammo_full = menu_texture(a[0]);
             else if (k == "setamombarposx" || k == "setammobarposx") h.ammo_x = std::clamp(static_cast<float>(std::atof(a[0].c_str())), -64.0f, 64.0f);
             else if (k == "setamombarposy" || k == "setammobarposy") h.ammo_y = std::clamp(static_cast<float>(std::atof(a[0].c_str())), -64.0f, 64.0f);
             else if (k == "setammobarsize") h.ammo_rows = std::isfinite(std::atof(a[0].c_str())) ? static_cast<float>(std::atof(a[0].c_str())) : 0.0f;
@@ -3199,25 +3206,19 @@ HudInfo Game::hud_info() const {
             for (auto& [k, a] : t->props)
                 if ((k == "maxhitpoints" || (k == "hitpoints" && full <= 0)) && !a.empty()) full = static_cast<float>(std::atof(a[0].c_str()));
         h.vehicle_frac = std::clamp(v.hp / (std::isfinite(full) && full > 0 ? full : 100.0f), 0.0f, 1.0f);
-        auto path = [](std::string f) {
-            f = lower(f);
-            f.erase(std::remove(f.begin(), f.end(), '"'), f.end());
-            if (auto dot = f.rfind('.'); dot != std::string::npos) f.erase(dot);
-            return "menu/texture/" + f;
-        };
         int n = 2;
         std::string icon[2], bar[2];
         if (const ConObject* t = object_template(v.seats[static_cast<size_t>(seat)].pco))
             for (auto& [k, a] : t->props) {
                 if (a.empty()) continue;
-                if (k == "setvehicleicon") h.vehicle_icon = path(a[0]);
+                if (k == "setvehicleicon") h.vehicle_icon = menu_texture(a[0]);
                 else if (k == "setvehicleiconpos") {
                     float p[3] = {};
                     parse_vec3(a[0], p);
                     h.seat_x = p[0], h.seat_y = p[1];
                 } else if (k == "setnumberofweaponicons") n = std::clamp(std::atoi(a[0].c_str()), 0, 2);
-                else if (k == "setprimaryammoicon") icon[0] = path(a[0]);
-                else if (k == "setsecondaryammoicon") icon[1] = path(a[0]);
+                else if (k == "setprimaryammoicon") icon[0] = menu_texture(a[0]);
+                else if (k == "setsecondaryammoicon") icon[1] = menu_texture(a[0]);
                 else if (k == "setprimaryammobar") bar[0] = lower(a[0]);
                 else if (k == "setsecondaryammobar") bar[1] = lower(a[0]);
             }

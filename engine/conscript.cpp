@@ -12,6 +12,13 @@ std::string lower(std::string s) {
     return s;
 }
 
+std::string menu_texture(std::string icon) {
+    icon = lower(std::move(icon));
+    icon.erase(std::remove(icon.begin(), icon.end(), '"'), icon.end());
+    if (const size_t dot = icon.rfind('.'); dot != std::string::npos) icon.erase(dot);
+    return "menu/texture/" + icon;
+}
+
 // posixpath.normpath on a relative, lower-case path: drops "." and resolves "..".
 static std::string normpath(const std::string& p) {
     std::vector<std::string> parts;

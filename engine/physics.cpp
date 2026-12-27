@@ -10,6 +10,8 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollidePointResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -351,13 +353,7 @@ WeaponDef weapon_def(const Con& con, const std::string& name) {
         else if (k == "zoomfov") wd.zoom_fov = std::clamp(num(a), 0.0f, 1.0f);
         else if (k == "unzoombetweenfiretime") wd.unzoom = std::max(0.0f, num(a));
         else if (k == "usescope") use_scope = num(a) != 0;
-        else if (k == "setscopeicon") {
-            std::string f = a[0];
-            f.erase(std::remove(f.begin(), f.end(), '"'), f.end());
-            for (char& c : f) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (size_t dot = f.rfind('.'); dot != std::string::npos) f.erase(dot);
-            wd.scope = "menu/texture/" + f;
-        }
+        else if (k == "setscopeicon") wd.scope = menu_texture(a[0]);
         else if (k == "roundoffire" && num(a) > 0) wd.interval = 1.0f / std::min(num(a), 50.0f);  // rounds per second
         else if (k == "itemindex") wd.item = std::atoi(a[0].c_str());
         else if (k == "magsize") wd.mag_size = std::max(0, std::atoi(a[0].c_str()));
@@ -512,6 +508,14 @@ VehicleDef vehicle_def(const Con& con, const Vfs& vfs, const std::string& name) 
     if (!(def.mass > 0)) def.mass = 1000;
     return def;
 }
+
+namespace {
+struct AllBut final : BodyFilter {
+    std::vector<BodyID> ids;
+    bool ShouldCollide(const BodyID& id) const override { return std::find(ids.begin(), ids.end(), id) == ids.end(); }
+    bool ShouldCollideLocked(const Body& body) const override { return ShouldCollide(body.GetID()); }
+};
+}  // namespace
 
 struct Physics::Impl {
     BpLayers bp;
@@ -1415,8 +1419,25 @@ void Physics::Impl::soldier(Soldier& s) {
     if (feet < water - 1.4f) v.SetY(std::max(v.GetY(), (water - 1.4f - feet) * 2.0f)), s.fall = 0, s.chute = 0;  // swim: head above the surface
     s.jump = false;
     ch.SetLinearVelocity(v + move);
+    // Soldiers in the same place hold each other fast, so they pass through each other; one inside a hull passes through all
+    // he touches. Else those who appear in a ship's bridge, solid in our hull, would stay there (free_place finds no better
+    // place), where one alone is pushed out.
+    AllBut near, touching;
+    for (const Soldier& o : soldiers) {
+        const Vec3 d = Vec3(o.ch->GetPosition()) - Vec3(ch.GetPosition());
+        const float flat = d.GetX() * d.GetX() + d.GetZ() * d.GetZ();
+        if (!o.active || std::fabs(d.GetY()) > 2 || flat > 0.8f * 0.8f) continue;
+        touching.ids.push_back(o.ch->GetInnerBodyID());  // himself as well
+        if (flat < 0.3f * 0.3f) near.ids.push_back(o.ch->GetInnerBodyID());
+    }
+    bool in_hull = false;
+    if (touching.ids.size() > 1) {
+        AnyHitCollisionCollector<CollidePointCollector> hull;
+        sys.GetNarrowPhaseQuery().CollidePoint(ch.GetPosition() + Vec3(0, 1, 0), hull, {}, SpecifiedObjectLayerFilter(kMoving), touching);
+        in_hull = hull.HadHit();
+    }
     CharacterVirtual::ExtendedUpdateSettings es;
-    ch.ExtendedUpdate(kStep, g, es, sys.GetDefaultBroadPhaseLayerFilter(kMoving), sys.GetDefaultLayerFilter(kMoving), {}, {}, temp);
+    ch.ExtendedUpdate(kStep, g, es, sys.GetDefaultBroadPhaseLayerFilter(kMoving), sys.GetDefaultLayerFilter(kMoving), in_hull ? touching : near, {}, temp);
 }
 
 namespace {
@@ -1505,6 +1526,51 @@ void Physics::move_character(int character, const float pos[3], const float velo
     const Vec3 v(velocity[0], velocity[1], velocity[2]), deck = s.ch->IsSupported() ? s.ch->GetGroundVelocity() : Vec3::sZero();
     s.ch->SetLinearVelocity(v);
     s.want = Vec3(v.GetX() - deck.GetX(), 0, v.GetZ() - deck.GetZ());  // what it stands on carries it as well
+}
+
+void Physics::free_place(const float p[3], bool aboard, float out[3]) const {
+    std::copy(p, p + 3, out);
+    AllBut world;
+    for (const Impl::Soldier& s : p_->soldiers) world.ids.push_back(s.ch->GetInnerBodyID());
+    const NarrowPhaseQuery& q = p_->sys.GetNarrowPhaseQuery();
+    float at = 1;  // how far along the last ray something was
+    auto ray = [&](const Vec3& a, const Vec3& d) {
+        RayCastResult hit;
+        const bool any = q.CastRay(RRayCast{RVec3(a), d}, hit, {}, {}, world);
+        at = hit.mFraction;
+        return any;
+    };
+    const Ref<Shape> shape = soldier_shape(0);
+    auto fits = [&](const Vec3& feet, const ObjectLayerFilter& among = {}) {
+        AnyHitCollisionCollector<CollideShapeCollector> hit;
+        q.CollideShape(shape, Vec3::sReplicate(1), RMat44::sTranslation(RVec3(feet + shape->GetCenterOfMass())), CollideShapeSettings(), RVec3::sZero(), hit, {}, among, world);
+        return !hit.HadHit();
+    };
+    auto taken = [&](const Vec3& feet) {
+        return std::any_of(p_->soldiers.begin(), p_->soldiers.end(), [&](const Impl::Soldier& s) {
+            const Vec3 d = Vec3(s.ch->GetPosition()) - feet;
+            return s.active && std::fabs(d.GetY()) < 1.8f && d.GetX() * d.GetX() + d.GetZ() * d.GetZ() < 0.6f * 0.6f;
+        });
+    };
+    const Vec3 from(p[0], p[1], p[2]), up(0, 1, 0);
+    const bool inside = aboard && !fits(from, SpecifiedObjectLayerFilter(kMoving));
+    if (!inside && !taken(from)) return;
+    const bool ground = inside || ray(from + up, -2 * up);  // false in the air: paratroopers
+    const float above = inside ? 3.0f : 1.0f;               // the ground is looked for from there to a metre below p
+    for (int ring = inside ? 0 : 1; ring <= (inside ? 8 : 4); ++ring)
+        for (int i = 0; i < std::max(1, 6 * ring); ++i) {
+            const float a = 2 * JPH_PI * static_cast<float>(i) / static_cast<float>(std::max(1, 6 * ring)), r = 0.7f * static_cast<float>(ring);
+            const Vec3 side(r * std::sin(a), 0, r * std::cos(a));
+            if (!inside && ray(from + up, side)) continue;  // behind a wall
+            Vec3 to = from + side;
+            if (ground) {
+                if (!ray(to + above * up, -(above + 1) * up) || at == 0) continue;  // none, or still in the hull up there
+                to += (above - at * (above + 1) + 0.2f) * up;                       // clear of a slope
+            }
+            if (taken(to) || !fits(to)) continue;
+            out[0] = to.GetX(), out[1] = to.GetY(), out[2] = to.GetZ();
+            return;
+        }
 }
 
 void Physics::set_character_active(int character, bool active) {

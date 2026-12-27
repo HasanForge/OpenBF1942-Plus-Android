@@ -52,5 +52,7 @@ private:
 };
 
 std::string lower(std::string s);
+// The VFS path, without extension, of an icon as templates name it ("Ingame/x.tga")
+std::string menu_texture(std::string icon);
 
 }  // namespace obf

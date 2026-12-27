@@ -440,19 +440,16 @@ int run(int argc, char** argv, Online* online = nullptr) {
         }
     }
 
-    Vfs vfs;
-    vfs.mount_mod(argv[1], argv[2]);
-    std::string lvl = "bf1942/levels/" + lower(argv[3]) + "/";
-    TerrainInfo info = parse_terrain_con(text(vfs, lvl + "init/terrain.con"));
-    Heightmap hm = load_heightmap(vfs.read(info.heightmap + ".raw"), info.y_scale);
+    Level level(argv[1], argv[2], argv[3], mode, objects);
+    Vfs& vfs = level.vfs;
+    const TerrainInfo& info = level.info;
+    const Heightmap& hm = level.ground;
+    Con& con = level.con;
+    std::vector<DrawItem>& scene = level.scene;
+    std::map<std::string, int>& skipped = level.skipped;
     std::printf("%s: %zu files, heightmap %dx%d, world %.0f m\n", argv[3], vfs.size(), hm.n, hm.n, info.world_size);
 
-    Con con(vfs);
-    std::vector<DrawItem> scene;
-    std::vector<SpawnPoint> spawns;
-    std::map<std::string, int> skipped;
     if (objects) {
-        con.load_level(argv[3], mode);
         if (!soldier.empty()) {  // demo: place one soldier 6 m in front of the start camera, on the ground
             float sx = cx < 0 ? info.world_size * 0.15f : cx, sz = cx < 0 ? info.world_size * 0.15f : cz;
             sx += std::sin(yaw) * 6, sz += std::cos(yaw) * 6;
@@ -461,11 +458,8 @@ int run(int argc, char** argv, Online* online = nullptr) {
             char pos[96];
             std::snprintf(pos, sizeof pos, "%g/%g/%g", sx, hm.height(r, c), sz);
             con.instances.push_back({"", soldier, {{"absoluteposition", {pos}}, {"rotation", {std::to_string(yaw * 57.29578f + 180) + "/0/0"}}}, false, ""});
+            level.place();
         }
-        // Third-person view only: the engine swaps these parts by camera and state at runtime.
-        scene = build_scene(con, vfs, skipped, [](const std::string& t) {
-            return t == "parachute" || t.rfind("1p", 0) == 0 || t.find("1pbody") != std::string::npos;
-        }, &spawns);
         std::printf("objects: %zu instances -> %zu meshes drawn; skipped:", con.instances.size(), scene.size());
         for (auto& [why, n] : skipped) std::printf(" %s %d,", why.c_str(), n);
         std::printf("\n");
@@ -478,7 +472,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
     opt.drive = drive, opt.play = play, opt.kit = kit, opt.fire_ahead = look_demo, opt.shot = !shot.empty() && !online, opt.score_limit = score_limit, opt.time_limit = time_limit, opt.friendly_fire = friendly_fire, opt.max_players = max_players;
     if (online) opt.client = true, opt.bots = false, opt.max_players = 64, online->follow = {}, online->follow.kit = kit;  // its times are this window's
     if (skirmish[0]) opt.skirmish(std::atoi(play.c_str()), skirmish[0], skirmish[1], skirmish[2], skirmish[3]);
-    Game game(vfs, con, hm, info, scene, spawns, opt, Camera{cx, cy, cz, yaw, pitch}, objects);
+    Game game(vfs, con, hm, info, scene, level.spawns, opt, Camera{cx, cy, cz, yaw, pitch}, objects);
     {  // the game's texts (radio menu and messages), a loose file of the mod folder; without it keys are shown
         std::ifstream lex(std::filesystem::path(argv[1]) / "Mods" / argv[2] / "lexiconAll.dat", std::ios::binary);
         game.words = lexicon_parse(std::vector<uint8_t>((std::istreambuf_iterator<char>(lex)), std::istreambuf_iterator<char>()));

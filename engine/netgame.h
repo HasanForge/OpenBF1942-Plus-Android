@@ -46,7 +46,8 @@ public:
 
     // A round begins in `game`, just built from `con`; both must live until the next one. People keep their places.
     void start(const Con& con, Game& game);
-    void receive(Server& link, const Event& e);
+    // Takes every event of the connections, those that handling them adds too (a client thrown out); returns them, for a log
+    std::vector<Event> receive(Server& link);
     void actions();             // hands the game each person's next action; once per tick, before the game moves on
     void send(Server& link);    // once per tick, after it: what changed, to every client
     size_t people() const;
@@ -97,6 +98,7 @@ private:
     uint16_t create(const std::string& tmpl, const float pos[3], const float rot[3]);
     void destroy(uint16_t root);
     void broadcast(const GameEvent& e);
+    void receive(Server& link, const Event& e);
     void put(Peer& p, GameEvent e);
     GameEvent created(uint16_t root) const;
     GameEvent player_event(size_t i, bool remote) const;

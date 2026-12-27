@@ -20,9 +20,6 @@
 #include "conscript.h"
 #include "game.h"
 #include "netgame.h"
-#include "scene.h"
-#include "terrain.h"
-#include "vfs.h"
 
 using namespace obf;
 
@@ -109,8 +106,7 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             s->link.out.clear();
         }
         srv.update(now);
-        for (const Event& e : srv.events) host.receive(srv, e);
-        srv.events.clear();
+        host.receive(srv);
         if (tick < moving) {
             host.actions();
             for (int i = 0; i < 2; ++i) game.serve((static_cast<float>(tick * 2 + i) + 1) / 60, 1 / 60.0f);
@@ -311,27 +307,15 @@ int main(int argc, char** argv) {
             }
         }
         if (skirmish[0]) opt.skirmish(std::atoi(opt.play.c_str()), skirmish[0], skirmish[1], skirmish[2], skirmish[3]);
-        Vfs vfs;
-        vfs.mount_mod(argv[1], argv[2]);
-        std::string lvl = "bf1942/levels/" + lower(argv[3]) + "/";
-        auto t = vfs.read(lvl + "init/terrain.con");
-        TerrainInfo info = parse_terrain_con(std::string(t.begin(), t.end()));
-        Heightmap hm = load_heightmap(vfs.read(info.heightmap + ".raw"), info.y_scale);
-        Con con(vfs);
-        con.load_level(argv[3], mode);
-        std::map<std::string, int> skipped;
-        std::vector<SpawnPoint> spawns;
-        const std::vector<DrawItem> level = build_scene(con, vfs, skipped, [](const std::string& t) {  // as obf_mapview
-            return t == "parachute" || t.rfind("1p", 0) == 0 || t.find("1pbody") != std::string::npos;
-        }, &spawns);
-        std::vector<DrawItem> scene = level, shown;
-        Game game(vfs, con, hm, info, scene, spawns, opt, cam, true);
+        Level level(argv[1], argv[2], argv[3], mode);
+        std::vector<DrawItem> scene = level.scene, shown;
+        Game game(level.vfs, level.con, level.ground, level.info, scene, level.spawns, opt, cam, true);
         if (opt.server)
-            return net_check(con, game, argv[3], mode, sim_seconds, loss, [&](int team) {
+            return net_check(level.con, game, argv[3], mode, sim_seconds, loss, [&](int team) {
                 GameOptions o;
                 o.client = true, o.bots = false, o.max_players = 64, o.play = std::to_string(team);
-                shown = level;
-                return std::make_unique<Game>(vfs, con, hm, info, shown, spawns, o, Camera{}, true);
+                shown = level.scene;
+                return std::make_unique<Game>(level.vfs, level.con, level.ground, level.info, shown, level.spawns, o, Camera{}, true);
             });
         game.print_weapon();
         game.demo(sim_seconds);

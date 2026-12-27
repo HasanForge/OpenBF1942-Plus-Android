@@ -26,7 +26,7 @@ public:
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
     Address local() const;  // the bound address (the port the OS chose for port 0)
-    void send(const Address& to, const std::vector<uint8_t>& d);
+    void send(const Address& to, const std::vector<uint8_t>& d);  // one the system refuses is lost, silently
     // One waiting datagram into `d` and its sender into `from`; false when none is waiting (never blocks)
     bool receive(std::vector<uint8_t>& d, Address& from);
 

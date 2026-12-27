@@ -15,9 +15,9 @@
 #include <exception>
 #include <future>
 #include <memory>
-#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "netconn.h"
 #include "netgame.h"
@@ -64,27 +64,11 @@ static void log_event(uint32_t now, const Event& e) {
 
 // One round of a level with everything it is built from
 struct Round {
-    Vfs vfs;
-    TerrainInfo info;
-    std::optional<Heightmap> ground;
-    std::optional<Con> con;
-    std::vector<DrawItem> scene;
-    std::vector<SpawnPoint> spawns;
-    std::unique_ptr<Game> game;
+    Level level;
+    Game game;
 
-    Round(const std::string& dir, const std::string& mod, const std::string& level, const std::string& mode, const GameOptions& opt) {
-        vfs.mount_mod(dir, mod);
-        const auto t = vfs.read("bf1942/levels/" + lower(level) + "/init/terrain.con");
-        info = parse_terrain_con(std::string(t.begin(), t.end()));
-        ground = load_heightmap(vfs.read(info.heightmap + ".raw"), info.y_scale);
-        con.emplace(vfs);
-        con->load_level(level, mode);
-        std::map<std::string, int> skipped;
-        scene = build_scene(*con, vfs, skipped, [](const std::string& n) {  // as obf_mapview
-            return n == "parachute" || n.rfind("1p", 0) == 0 || n.find("1pbody") != std::string::npos;
-        }, &spawns);
-        game = std::make_unique<Game>(vfs, *con, *ground, info, scene, spawns, opt, Camera{}, true);
-    }
+    Round(const std::string& dir, const std::string& mod, const std::string& name, const std::string& mode, const GameOptions& opt)
+        : level(dir, mod, name, mode), game(level.vfs, level.con, level.ground, level.info, level.scene, level.spawns, opt, Camera{}, true) {}
 };
 
 static const char* const kUsage =
@@ -194,7 +178,7 @@ int main(int argc, char** argv) {
         auto make = [&] { return std::make_unique<Round>(what[0], what[1], what[2], mode, opt); };
         std::future<std::unique_ptr<Round>> coming;  // the next round, loading: a server silent for that long loses its clients
         auto begin = [&](std::unique_ptr<Round> fresh) {
-            host.start(*fresh->con, *fresh->game);
+            host.start(fresh->level.con, fresh->game);
             round = std::move(fresh);
         };
         if (!what.empty()) {
@@ -208,20 +192,19 @@ int main(int argc, char** argv) {
         uint32_t next = clock(), won = 0, slow = 0;
         while (!over()) {
             pump(s, srv, clock());
-            if (!what.empty())
-                for (const Event& e : srv.events) host.receive(srv, e);
-            flush(srv.events, what.empty());
+            std::vector<Event> events = what.empty() ? std::exchange(srv.events, {}) : host.receive(srv);
+            flush(events, what.empty());
             if (round && clock() >= next) {
                 host.actions();
-                for (int i = 0; i < 2 && !won; ++i) t += step, round->game->serve(t, step);
+                for (int i = 0; i < 2 && !won; ++i) t += step, round->game.serve(t, step);
                 host.send(srv);
                 const uint32_t now = clock();
                 next += next % 100 >= 66 ? 34 : 33;  // 30 a second: every three steps take 100 ms
                 if (now > next + 250) next = now, ++slow;  // it cannot keep up: time slows down rather than pile up
                 if (slow && now % 10000 < 40) std::printf("[%8.3f] the server fell behind %u times\n", now / 1000.0, slow), slow = 0;
-                if (round->game->rules().winner && !won) {
+                if (round->game.rules().winner && !won) {
                     won = std::max(now, 1u);
-                    std::printf("[%8.3f] round over, winner %d; the next one in 10 s\n", now / 1000.0, round->game->rules().winner);
+                    std::printf("[%8.3f] round over, winner %d; the next one in 10 s\n", now / 1000.0, round->game.rules().winner);
                     coming = std::async(std::launch::async, make);
                 }
                 if (won && now - won >= 10000 && coming.wait_for(std::chrono::seconds(0)) == std::future_status::ready) begin(coming.get()), t = 0, won = 0, next = clock();

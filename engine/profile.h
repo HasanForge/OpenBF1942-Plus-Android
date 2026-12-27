@@ -26,7 +26,8 @@ struct Profiles {
     // profile's GeneralOptions.con and the Settings/*.con files that point at it, each through a temporary file.
     std::string use(const std::string& name, const std::string& player);
     // The options in one of the current profile's files ("" without a listed profile), and setting some of them: their
-    // lines (command, value) replaced or added, the others kept. False when not written.
+    // lines (command, value) replaced or added, the others kept. False when not written,
+    // so also when the file is there and cannot be read.
     std::string options(const std::string& file) const;
     bool set_options(const std::string& file, const std::vector<std::pair<std::string, std::string>>& values);
     // Delete a profile folder; refused (false) for Custom, Default, the current one and anything not a folder under

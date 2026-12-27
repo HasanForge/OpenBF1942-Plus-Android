@@ -1,7 +1,6 @@
 #include "effects.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
@@ -11,10 +10,6 @@
 namespace obf {
 
 namespace {
-std::string low(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 std::vector<std::string> split(const std::string& s, char sep) {
     std::vector<std::string> out;
     std::istringstream in(s);
@@ -28,7 +23,7 @@ float num(const std::string& s) {
 const ConObject* find(const Con& con, const std::string& name) {
     auto s = con.templates.find("objecttemplate");
     if (s == con.templates.end()) return nullptr;
-    auto t = s->second.find(low(name));
+    auto t = s->second.find(lower(name));
     return t == s->second.end() ? nullptr : &t->second;
 }
 }  // namespace
@@ -37,7 +32,7 @@ Crd crd_parse(const std::string& s) {
     Crd c;
     auto p = split(s, '/');
     if (p.size() < 2) return c;
-    c.uniform = low(p[0]) != "crd_none";
+    c.uniform = lower(p[0]) != "crd_none";
     c.a = num(p[1]), c.b = p.size() > 2 ? num(p[2]) : c.a, c.sym = p.size() > 3 && num(p[3]) != 0;
     return c;
 }
@@ -69,23 +64,23 @@ float Curve::at(float t) const {
 }
 
 std::shared_ptr<const ParticleDef> Effects::particle(const std::string& name) {
-    auto it = particles_.find(low(name));
+    auto it = particles_.find(lower(name));
     if (it != particles_.end()) return it->second;
     std::shared_ptr<ParticleDef> p;
     const ConObject* t = find(con_, name);
-    std::string type = t ? low(t->type) : "";
+    std::string type = t ? lower(t->type) : "";
     if (type == "spriteparticle" || type == "particle") {
         p = std::make_shared<ParticleDef>();
         p->ttl.a = p->ttl.b = 1, p->size.a = p->size.b = 1, p->ratio.a = p->ratio.b = 1;
         for (auto& [k, a] : t->props) {
             if (a.empty()) continue;
             const std::string& v = a[0];
-            if (k == "texture") p->texture = "texture/" + low(v);
+            if (k == "texture") p->texture = "texture/" + lower(v);
             else if (k == "geometry" && type == "particle") {  // GeometryTemplate <name>: its file
                 if (auto gs = con_.templates.find("geometrytemplate"); gs != con_.templates.end())
-                    if (auto g = gs->second.find(low(v)); g != gs->second.end())
+                    if (auto g = gs->second.find(lower(v)); g != gs->second.end())
                         for (auto& [gk, ga] : g->second.props)
-                            if (gk == "file" && !ga.empty()) p->mesh = "standardmesh/" + low(ga[0]) + ".sm";
+                            if (gk == "file" && !ga.empty()) p->mesh = "standardmesh/" + lower(ga[0]) + ".sm";
             }
             else if (k == "timetolive") p->ttl = crd_parse(v);
             else if (k == "size") p->size = crd_parse(v);
@@ -100,7 +95,7 @@ std::shared_ptr<const ParticleDef> Effects::particle(const std::string& name) {
             else if (k == "gravitymodifierovertime") p->gravity_t = curve_parse(v);
             else if (k == "rotationspeedovertime") p->rotation_speed_t = curve_parse(v);
             else if (k == "alphaovertime") p->alpha_t = curve_parse(v);
-            else if (k == "destblendmode") p->additive = low(v) == "bmone";
+            else if (k == "destblendmode") p->additive = lower(v) == "bmone";
             else if (k == "numanimationframes") p->frames = std::max(1, std::atoi(v.c_str()));
             else if (k == "colorrgbaovertime")
                 for (const std::string& key : split(v, '|'))
@@ -109,17 +104,17 @@ std::shared_ptr<const ParticleDef> Effects::particle(const std::string& name) {
         std::sort(p->color.begin(), p->color.end());
         if (type == "particle" && p->mesh.empty()) p = nullptr;
     }
-    return particles_[low(name)] = p;
+    return particles_[lower(name)] = p;
 }
 
 const EffectDef* Effects::def(const std::string& name) {
-    auto it = defs_.find(low(name));
+    auto it = defs_.find(lower(name));
     if (it != defs_.end()) return it->second.get();
     auto d = std::make_shared<EffectDef>();
     if (const ConObject* t = find(con_, name)) {
         auto emitter = [&](const std::string& en, Mat4 local) {
             const ConObject* e = find(con_, en);
-            if (!e || low(e->type) != "emitter") return;
+            if (!e || lower(e->type) != "emitter") return;
             EmitterDef ed;
             ed.local = local, ed.ttl.a = ed.ttl.b = -1;
 
@@ -146,7 +141,7 @@ const EffectDef* Effects::def(const std::string& name) {
             }
             if (ed.particle) d->emitters.push_back(std::move(ed));
         };
-        if (low(t->type) == "emitter") emitter(name, Mat4::identity());
+        if (lower(t->type) == "emitter") emitter(name, Mat4::identity());
         // children: addTemplate, then setPosition / setRotation for the one just added
         std::vector<std::pair<std::string, std::array<float, 6>>> kids;
         for (auto& [k, a] : t->props) {
@@ -160,14 +155,14 @@ const EffectDef* Effects::def(const std::string& name) {
         for (auto& [kn, pr] : kids) emitter(kn, translate(pr[0], pr[1], pr[2]) * rotation_ypr(pr[3], pr[4], pr[5]));
     }
     if (d->emitters.empty()) d = nullptr;
-    return (defs_[low(name)] = d).get();
+    return (defs_[lower(name)] = d).get();
 }
 
 int Effects::spawn(const std::string& name, const Mat4& at, const float vel[3], int view) {
     const EffectDef* d = name.empty() ? nullptr : def(name);
     if (!d) return -1;
     Run r;
-    r.def = defs_[low(name)], r.at = at;
+    r.def = defs_[lower(name)], r.at = at;
     if (vel) std::copy(vel, vel + 3, r.vel);
     for (const EmitterDef& e : d->emitters)
         if (view == 1 ? e.first || !e.third : !(e.first && !e.third))

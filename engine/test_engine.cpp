@@ -786,6 +786,58 @@ int main() {
         assert(std::count_if(hits.begin(), hits.end(), [&](const Physics::Hit& h) { return h.character == ch; }) == 1);
     }
 
+    // Soldiers who appear on one point stand beside each other, not in each other, and not behind the wall 1 m from it
+    {
+        Heightmap hm;
+        hm.n = 32, hm.y_scale = 1, hm.h.assign(32 * 32, 0);
+        Physics phys(hm, 128, -1);
+        CollisionMesh wall;
+        wall.vertices = {65, 0, 54, 65, 3, 54, 65, 3, 74, 65, 0, 74}, wall.faces = {0, 1, 2, 0, 2, 3}, wall.material = {0, 0};
+        phys.add_static("test wall", wall, Mat4::identity());
+        const float p[3] = {64, 0.2f, 64};
+        std::vector<std::array<float, 3>> at;
+        for (int i = 0; i < 20; ++i) {
+            float q[3];
+            phys.free_place(p, false, q);
+            assert(i || std::equal(p, p + 3, q));  // nobody there: the point itself
+            assert(std::hypot(q[0] - p[0], q[2] - p[2]) < 2.9f && q[0] < 65 && std::fabs(q[1] - 0.2f) < 0.01f);
+            for (const auto& o : at) assert(std::hypot(q[0] - o[0], q[2] - o[2]) > 0.59f);
+            at.push_back({q[0], q[1], q[2]}), phys.add_character(q[0], q[1], q[2]);
+        }
+        VehicleDef ship;  // a hull 3 m high around the point: up on its deck, all of them
+        ship.mass = 100000, ship.fixed = true;
+        for (int i = 0; i < 8; ++i) ship.hull.insert(ship.hull.end(), {i & 1 ? 10.f : -10.f, i & 2 ? 3.f : 0.f, i & 4 ? 10.f : -10.f});
+        phys.add_vehicle(ship, translate(30, 0, 30));
+        for (int i = 0; i < 20; ++i) {
+            const float in[3] = {30, 1.5f, 30};
+            float q[3];
+            phys.free_place(in, true, q);
+            assert(q[1] > 2.95f && q[1] < 3.3f && (!i || std::hypot(q[0] - 30, q[2] - 30) > 0.6f));
+            phys.add_character(q[0], q[1], q[2]);
+        }
+        VehicleDef tower;  // no place near enough: each is pushed out of the hull all the same, not held in it by the others
+        tower.mass = 100000, tower.fixed = true;
+        for (int i = 0; i < 8; ++i) tower.hull.insert(tower.hull.end(), {i & 1 ? 7.f : -7.f, i & 2 ? 9.f : 0.f, i & 4 ? 7.f : -7.f});
+        phys.add_vehicle(tower, translate(96, 0, 96));
+        std::vector<int> crowd;
+        for (int i = 0; i < 12; ++i) {
+            const float in[3] = {96, 4.5f, 96};
+            float q[3];
+            phys.free_place(in, true, q);
+            assert(std::equal(in, in + 3, q));
+            crowd.push_back(phys.add_character(q[0], q[1], q[2]));
+        }
+        for (int i = 0; i < 600; ++i) {
+            for (int c : crowd) phys.walk(c, 6, 0, false);
+            phys.step(1.0f / 60);
+        }
+        for (int c : crowd) {
+            float q[3];
+            phys.character_position(c, q);
+            assert(q[0] > 103);
+        }
+    }
+
     // Parachute: falls freely, then settles near sqrt(g / k) = 7.83 m/s for k = 24 / 100; landing speed reported once.
     {
         Heightmap hm;
@@ -1267,6 +1319,33 @@ int main() {
     }
 
     // Network transport (the original's UDP packets, network.md): header bits, each type's layout, bit stream, acks
+    {  // the bit stream at every offset and width, streams joined, and numbers that are none
+        using namespace obf::net;
+        for (int at = 0; at < 9; ++at)
+            for (int n = 0; n <= 32; ++n) {
+                BitWriter w, tail, all;
+                w.u(0x155, at), w.u(0xdeadbeef, n), w.u(1, 1);  // bits over the width are left out
+                assert(w.bits() == static_cast<size_t>(at + n + 1) && w.bytes().size() == (w.bits() + 7) / 8);
+                tail.u(0x2a5, 10), tail.u(0xffffffff, 32), all.append(w), all.append(tail);
+                BitReader r(all.bytes());
+                assert(r.u(at) == (0x155u & ((1u << at) - 1)));
+                assert(r.u(n) == (n == 32 ? 0xdeadbeef : 0xdeadbeef & ((1u << n) - 1)) && r.u(1) == 1);
+                assert(r.u(10) == 0x2a5 && r.u(32) == 0xffffffff && r.left() < 8);
+            }
+        for (float bad : {std::nanf(""), HUGE_VALF, -HUGE_VALF}) {
+            BitWriter w;
+            w.f32(1.5f), w.f32(bad);
+            BitReader r(w.bytes());
+            assert(r.f32() == 1.5f);
+            bool threw = false;
+            try {
+                r.f32();
+            } catch (const std::runtime_error&) {
+                threw = true;
+            }
+            assert(threw);
+        }
+    }
     {
         using namespace obf::net;
         Packet d;
@@ -1538,7 +1617,8 @@ int main() {
     // The same over real sockets on loopback, through pump
     {
         using namespace obf::net;
-        Socket ss(Address::parse("127.0.0.1")), cs(Address::parse("127.0.0.1"));
+        const uint32_t lo = 0x7f000001;
+        Socket ss({lo, 0}), cs({lo, 0});
         Server srv;
         Client c(ss.local(), "", 0);
         bool data = false;
@@ -1550,6 +1630,26 @@ int main() {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         assert(data && srv.links().size() == 1 && srv.links()[0].peer == cs.local());
+        ss.send({lo, 0}, {1});  // the system refuses port 0: lost like any datagram, the server goes on
+    }
+
+    // A client thrown out for a payload that makes no sense: the server is told as of any other that leaves
+    for (int queued = 1; queued <= 8; ++queued) {  // whatever room the event list has left
+        using namespace obf::net;
+        const Address S{0x7f000001, 14567}, A{0x7f000002, 1000};
+        Server srv;
+        GameServer host;
+        Client bad(S, "", 1);
+        auto talk = [&] {
+            for (int i = 0; i < 4; ++i) deliver(bad.out, S, srv, A, 1), deliver(srv.out, A, bad, S, 1);
+            return host.receive(srv);
+        };
+        std::vector<Event> told = talk();
+        assert(told.back().kind == Event::Connected && bad.state() == Client::Connected);
+        for (int i = 0; i < queued; ++i) bad.send({0x02});
+        told = talk();
+        assert(told.size() == static_cast<size_t>(queued) + 1 && srv.events.empty() && srv.links().empty());
+        assert(told.back().kind == Event::Disconnected && told.back().local);
     }
 
     // Zoom: zoomFov, and a scope only with useScope 1 (K98Sniper values)
@@ -2416,6 +2516,18 @@ int main() {
         p.current = "../Profiles/New_One";
         assert(p.options("SinglePlayerSettings.con").empty() && !p.set_options("SinglePlayerSettings.con", {}));
         p.current = "New_One";
+
+        // a file that is there and cannot be read is left alone: written, it would lose every other line
+        const fs::path locked = pr / "New_One" / "GeneralOptions.con";
+        const std::string before = slurp(locked);
+        fs::permissions(locked, fs::perms::none);
+        if (!std::ifstream(locked)) {  // root and Windows read it all the same
+            assert(!p.set_options("GeneralOptions.con", {{"game.setConnection", "1"}}) && !p.use("New One", "Dan").empty());
+            fs::permissions(locked, fs::perms::owner_all);
+            assert(slurp(locked) == before);
+        }
+        fs::permissions(locked, fs::perms::owner_all);
+        assert(p.set_options("Fresh.con", {{"a", "1"}}) && slurp(pr / "New_One" / "Fresh.con") == "a 1\n");  // a missing one is made
 
         // delete: Custom, Default and the current profile are kept; another listed one goes
         list.selected = 0;  // Custom

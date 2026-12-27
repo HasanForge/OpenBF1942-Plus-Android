@@ -146,10 +146,10 @@ Address Socket::local() const {
 void Socket::send(const Address& to, const std::vector<uint8_t>& d) {
     if (d.size() > 65507) throw std::runtime_error("udp: datagram too large");  // the IPv4 UDP payload limit
     sockaddr_in sa = to_sockaddr(to);
-    auto n = sendto(native(s_), reinterpret_cast<const char*>(d.data()), static_cast<len_t>(d.size()), 0,
-                    reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof sa));
-    // shortcut: a full send buffer drops the datagram like the network would; UDP callers already resend
-    if (n < 0 && !would_block(last_error())) fail("sendto");
+    // shortcut: whatever the system answers (a full buffer, no route, port 0) the datagram is lost, as the network loses
+    // them: callers resend or time out, and one bad address cannot stop a server. Report it when someone needs the reason.
+    (void)sendto(native(s_), reinterpret_cast<const char*>(d.data()), static_cast<len_t>(d.size()), 0,
+                 reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof sa));
 }
 
 bool Socket::receive(std::vector<uint8_t>& d, Address& from) {
