@@ -201,7 +201,7 @@ const char* layout(int id) {
         case kDataBaseComplete: return "u16u16";
         case kSetLevel: return "r64r64u8u8u16u8u16u16u8u32u32";
         case kSessionId: return "r64";
-        case 58: return "u16bu8";
+        case kRadioMessage: return "u16bu8";
         case 60: return "u3u8";
         case 61: return "r9r64";
         default: return nullptr;

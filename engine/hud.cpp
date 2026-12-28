@@ -123,6 +123,12 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
         solid(cx - gx - lx, cy - t / 2, lx, t, yellow), solid(cx + gx, cy - t / 2, lx, t, yellow);
         solid(cx - t / 2, cy - gy - ly, t, ly, yellow), solid(cx - t / 2, cy + gy, t, ly, yellow);
         solid(cx - std::round(1.5f * t / 2) , cy - t / 2, std::round(1.5f * t), t, yellow);
+        // a hit: four short strokes round the centre, an X with its middle open, fading (menu/InGame, CrossHair/HitIndicationTime)
+        if (in.hit > 0) {
+            const float fading[4] = {yellow[0], yellow[1], yellow[2], in.hit};
+            const float strokes[4][4] = {{387, 288, 1, 3}, {408, 289, 3, 1}, {387, 310, 3, 1}, {409, 309, 1, 3}};
+            for (const auto& r : strokes) solid(r[0] * ux, r[1] * uy, r[2] * ux, r[3] * uy, fading), q.back().angle = -0.8f;
+        }
     }
 
     // The original's layout is made for 800 x 600 and stretched to the screen on each axis: these spots and sizes are

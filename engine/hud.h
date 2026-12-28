@@ -53,6 +53,7 @@ struct HudInfo {
     };
     std::vector<Tag> tags;  // teammates' names over their heads
     int spawn_in = -1;              // dead: whole seconds to the respawn wave; -1 alive
+    float hit = 0;                  // a shot of the player's hit someone: 1, down to 0 a second later (the mark on the crosshair)
     float spread = 0;               // weapon deviation as a fraction of the half screen height (opens the crosshair)
     int rounds = -1, spare = 0;     // rounds -1: unlimited (not shown)
     bool reloading = false;

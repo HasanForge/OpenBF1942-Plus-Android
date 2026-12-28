@@ -541,7 +541,24 @@ void GameServer::receive(Server& link, const Event& e) {
             put(p, make(kSimulation, {1}, {0.2f}));
         } else if (g.id == kSpawnRequest && p.who >= 0) {
             game_->human_spawn(p.who, static_cast<int>(g.n[0]), static_cast<int>(g.n[1]));
+        } else if (g.id == kRadioMessage && p.who >= 0) {
+            radio(p, g);
         }
+    }
+}
+
+// Passed on as the original's GameServer::radioMessage: to the team, or to everyone within 70 m. Only messages that
+// exist: the original's client looks a control point up by the number unchecked.
+void GameServer::radio(Peer& from, const GameEvent& e) {
+    const std::vector<SoldierState> all = game_->soldier_states();
+    const SoldierState& s = all[static_cast<size_t>(from.who)];
+    const Game::RadioLine m = game_->radio_line(static_cast<int>(e.n[0]), s.team);
+    if (s.dead || m.text.empty() || (m.radio >= 0) != (e.n[1] != 0) || !from.radio.pass(static_cast<float>(tick_) / kTickRate)) return;
+    for (Peer& p : peers_) {
+        if (&p == &from || !p.playing || p.who < 0) continue;
+        const SoldierState& o = all[static_cast<size_t>(p.who)];
+        if (e.n[1] ? o.team == s.team : std::hypot(o.pos[0] - s.pos[0], o.pos[1] - s.pos[1], o.pos[2] - s.pos[2]) <= 70)
+            put(p, make(kRadioMessage, {e.n[0], e.n[1], static_cast<uint32_t>(from.who)}));
     }
 }
 
@@ -996,6 +1013,7 @@ void GameClient::handle(const GameEvent& e) {
             playing_ = true;
             break;
         case kGameStatus: winner = e.n[0] == 2; break;
+        case kRadioMessage: radio.push_back({static_cast<int>(e.n[2]), static_cast<int>(e.n[0])}); break;
         default: break;
     }
 }
@@ -1041,6 +1059,10 @@ void GameClient::spawn(int kit) {
     }
     const uint32_t group = ours.empty() ? kAnyGroup : static_cast<uint32_t>(ours[tick % ours.size()]);
     events_.push(make(kSpawnRequest, {group, static_cast<uint32_t>(std::clamp(kit, 0, 4))}));
+}
+
+void GameClient::say(int number, bool to_team) {
+    if (playing_ && me_ >= 0) events_.push(make(kRadioMessage, {static_cast<uint32_t>(number), to_team, static_cast<uint32_t>(me_)}));
 }
 
 void GameClient::send(Client& link, const Action& a) {
@@ -1200,6 +1222,9 @@ void Follower::step(GameClient& net, Client& link, Game& game, const GameInput& 
     if (game.dead() && in.select >= 0 && in.select < 5) kit = in.select;  // shortcut: the number keys stand in for the spawn screen
     if (net.playing() && game.dead() && t - asked_ > 2) net.spawn(kit), asked_ = t;
     game.step(t, dt, in);
+    if (net.hits != hits_) hits_ = net.hits, game.mark_hit();
+    for (const auto& [who, number] : std::exchange(net.radio, {})) game.hear_radio(who, number);
+    if (const int number = game.take_radio()) net.say(number, game.radio_line(number, 0).radio >= 0);
     clock_ += dt;
     if (clock_ < 1 / kTickRate - 1e-4f) return;
     clock_ = std::min(clock_ - 1 / kTickRate, 1 / kTickRate);  // a long frame sends one, not a burst

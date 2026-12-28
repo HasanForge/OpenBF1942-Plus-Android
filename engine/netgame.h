@@ -73,6 +73,7 @@ private:
         int32_t last = -1;          // the last action applied; -1 none yet
         Action prev;
         uint16_t control = 0;
+        RadioLimit radio;
         bool hit = false;           // a shot of its hit someone since the last packet
         int team = 0;
     };
@@ -104,6 +105,7 @@ private:
     GameEvent player_event(size_t i, bool remote) const;
     GameEvent camera_event(size_t i) const;
     void welcome(Peer& p);
+    void radio(Peer& from, const GameEvent& e);
     void clear_round();
     GameEvent rules_event() const;
     void update();
@@ -120,6 +122,7 @@ public:
 
     void receive(const Event& e);
     void spawn(int kit);                          // asks to come back with that kit
+    void say(int number, bool to_team);           // a radio message (Game::RadioLine)
     void send(Client& link, const Action& a);     // once per tick
 
     bool playing() const { return playing_; }
@@ -136,6 +139,7 @@ public:
     int32_t applied = 0;                           // the last of our actions the server had applied
     size_t waiting() const { return unread_.size(); }  // actions sent and not yet applied
     uint32_t tick = 0;
+    std::vector<std::pair<int, int>> radio;        // heard and not yet taken: player, message number
     size_t hits = 0;                               // times the server said a shot of ours hit someone
     size_t unknown = 0;                            // object updates about ids we were not told of, and orders to destroy what is gone
     std::string server_name;
@@ -181,6 +185,7 @@ private:
     float clock_ = 0, asked_ = -10, yaw_ = 0, pitch_ = 0;  // yaw_, pitch_: the view as the server has it
     float zoom_ = 1;  // what the server slows the next action's turn by: our zoom as of the last one
     uint32_t tick_ = 0;
+    size_t hits_ = 0;  // of net.hits, those already marked
 };
 
 }  // namespace obf::net

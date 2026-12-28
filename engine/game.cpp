@@ -1736,7 +1736,9 @@ void Game::apply_hits() {
         // Who shot is told of a direct hit, by a mark on the crosshair: not of a blast, nor of a vehicle nobody has
         // (the original's GameServer::giveDamage)
         auto mark = [&](float d) {
-            if (!opt.client && d > 0.01f && k && k->who >= 0 && bots[static_cast<size_t>(k->who)].human) marks_.push_back(k->who);
+            if (opt.client || d <= 0.01f || !k || k->name.empty()) return;
+            if (k->who < 0) mark_hit();
+            else if (bots[static_cast<size_t>(k->who)].human) marks_.push_back(k->who);
         };
         auto direct = [&](int target) {
             return damage.damage(h.material, target) + (h.material2 >= 0 && !splash ? damage.damage(h.material2, target) : 0.0f);
@@ -2623,7 +2625,7 @@ struct RadioMsg {
     const char* text;  // lexicon RADIO_HEADING_<text> (menu), RADIO_<text> (feed)
     int radio, voice;  // MenuRadioSound / SoldierVoice patch, -1 none
     const char* in_vehicle = nullptr;  // the message instead in a vehicle of vehicle_kind (0 any, 1 ship, 2 aircraft)
-    int vehicle_kind = 0, vehicle_voice = -1;
+    int vehicle_kind = 0, vehicle_voice = -1, vehicle_number = 0;
 };
 const std::vector<std::pair<const char*, std::vector<RadioMsg>>>& radio_menus() {
     static const std::vector<std::pair<const char*, std::vector<RadioMsg>>> menus = {
@@ -2635,14 +2637,15 @@ const std::vector<std::pair<const char*, std::vector<RadioMsg>>>& radio_menus() 
         {"RADIO_GAME", {}},  // conquest: control points, built in radio_items
         {"LOCAL_CONFIRM", {{2, "LOCAL_DEFENDING", -1, 0}, {3, "LOCAL_ATTACKING", -1, 1}, {4, "LOCAL_ROGER", -1, 3}, {5, "LOCAL_NEGATIVE", -1, 2}}},
         {"LOCAL_ALARMS", {{0, "LOCAL_WAIT", -1, 4}, {1, "LOCAL_FIRE", -1, 19}, {2, "LOCAL_HOLD_FIRE", -1, 18}, {3, "LOCAL_FIRE_IN_HOLE", -1, 9},
-                          {4, "LOCAL_MEDIC", -1, 20, "LOCAL_NEED_REPAIRS", 0, 21}, {5, "LOCAL_TAKE_COVER", -1, 10, "LOCAL_CHECK_YOUR_SIX", 2, 11},
-                          {6, "LOCAL_BAIL_OUT", -1, 12, "LOCAL_ABANDON_SHIP", 1, 13}}},
+                          {4, "LOCAL_MEDIC", -1, 20, "LOCAL_NEED_REPAIRS", 0, 21, 54}, {5, "LOCAL_TAKE_COVER", -1, 10, "LOCAL_CHECK_YOUR_SIX", 2, 11, 52},
+                          {6, "LOCAL_BAIL_OUT", -1, 12, "LOCAL_ABANDON_SHIP", 1, 13, 53}}},
         {"LOCAL_TACTICS", {{0, "LOCAL_COVER_ME", -1, 14}, {1, "LOCAL_HOLD_POSITION", -1, 15}, {2, "LOCAL_GO_FOR_ENEMY_FLAG", -1, 16},
-                           {3, "LOCAL_FALL_BACK", -1, 17}, {4, "LOCAL_STICK_TOGETHER", -1, 7, "LOCAL_GET_IN", 0, 8},
+                           {3, "LOCAL_FALL_BACK", -1, 17}, {4, "LOCAL_STICK_TOGETHER", -1, 7, "LOCAL_GET_IN", 0, 8, 51},
                            {5, "LOCAL_FOLLOW_ME", -1, 6}, {6, "LOCAL_GO", -1, 5}}},
     };
     return menus;
 }
+constexpr int kRadioFirst[] = {1, 8, 15, 22, 27, 36, 43};  // the original's number of each category's F1; 22-28 the control points
 }  // namespace
 
 namespace {
@@ -2688,17 +2691,36 @@ std::vector<Game::RadioLine> Game::radio_items() const {
         for (int k = 0; k < 7; ++k) {
             int f = k == 3 ? closest : k < 3 ? k : k - 1;
             if (f < 0 || f >= static_cast<int>(game.flags.size())) continue;
-            bool own = game.flags[static_cast<size_t>(f)].team == team;
-            const std::string& name = game.flags[static_cast<size_t>(f)].name;
-            items[static_cast<size_t>(k)] = {own ? "DEFEND" : "ATTACK", name, k == 3 ? word("RADIO_CLOSEST_CONTROLPOINT") : name, own ? 22 : 21, -1};
+            RadioLine& it = items[static_cast<size_t>(k)] = radio_line(kRadioFirst[3] + f, team);
+            if (k == 3) it.shown = word("RADIO_CLOSEST_CONTROLPOINT");
         }
         return items;
     }
     for (const RadioMsg& m : radio_menus()[static_cast<size_t>(radio_menu_)].second) {
         bool swap = m.in_vehicle && kind >= 0 && (m.vehicle_kind == 0 || m.vehicle_kind == kind);
-        items[static_cast<size_t>(m.key)] = {swap ? m.in_vehicle : m.text, "", "", m.radio, swap ? m.vehicle_voice : m.voice};
+        items[static_cast<size_t>(m.key)] = {swap ? m.in_vehicle : m.text, "", "", m.radio, swap ? m.vehicle_voice : m.voice,
+                                             swap ? m.vehicle_number : kRadioFirst[radio_menu_] + m.key};
     }
     return items;
+}
+
+Game::RadioLine Game::radio_line(int number, int tm) const {
+    if (const int f = number - kRadioFirst[3]; f >= 0 && f < 7) {
+        if (f >= static_cast<int>(game.flags.size())) return {};
+        const ConquestFlag& flag = game.flags[static_cast<size_t>(f)];
+        const bool own = flag.team == tm;
+        return {own ? "DEFEND" : "ATTACK", flag.name, flag.name, own ? 22 : 21, -1, number};
+    }
+    for (size_t c = 0; c < radio_menus().size(); ++c)
+        for (const RadioMsg& m : radio_menus()[c].second) {
+            if (kRadioFirst[c] + m.key == number) return {m.text, "", "", m.radio, m.voice, number};
+            if (m.in_vehicle && m.vehicle_number == number) return {m.in_vehicle, "", "", m.radio, m.vehicle_voice, number};
+        }
+    // CTF's and the artillery call, which our menu does not send
+    static const std::map<int, std::pair<const char*, int>> others = {{55, {"LOCAL_GO_FOR_ENEMY_FLAG", 2}}, {56, {"LOCAL_PROTECT_FLAG", 3}},
+        {57, {"LOCAL_GET_FLAG_BACK", 5}}, {58, {"LOCAL_PROTECT_FLAGCARRIER", 4}}, {59, {"ARTILLERY_SUPPORT", 12}}};
+    if (auto o = others.find(number); o != others.end()) return {o->second.first, "", "", o->second.second, -1, number};
+    return {};
 }
 
 void Game::radio(int key) {
@@ -2712,22 +2734,28 @@ void Game::radio(int key) {
     auto items = radio_items();
     radio_menu_ = -1;
     if (key >= 7 || items[static_cast<size_t>(key)].text.empty()) return;  // nothing on that key: closes the menu
+    if (!radio_limit_.pass(now)) return;
     const RadioLine& m = items[static_cast<size_t>(key)];
-    float p[3] = {cam.x, cam.y, cam.z};
+    float p[3];
     if (cur < 0) phys.character_position(player, p);
-    else {
-        Mat4 v = phys.transform(vehicles[static_cast<size_t>(cur)].id);
-        p[0] = v.m[12], p[1] = v.m[13], p[2] = v.m[14];
-    }
+    else std::copy_n(phys.transform(vehicles[static_cast<size_t>(cur)].id).m + 12, 3, p);
+    radio_sent_ = m.number;
+    say(m, opt.player_name, team, soldier_tmpl, p, -1);
+}
+
+void Game::say(const RadioLine& m, const std::string& name, int tm, const std::string& tmpl, const float at[3], int source) {
     if (m.radio >= 0) {
         announce(5);
-        sounds.push_back({soldier_tmpl, {p[0], p[1] + 1.5f, p[2]}, -1, false, false, "menu/menuradiosound.ssc", m.radio});
+        const float* ear = sounds.back().pos;
+        const std::array<float, 3> p = {ear[0], ear[1], ear[2]};
+        sounds.push_back({tmpl, p, -1, false, false, "menu/menuradiosound.ssc", m.radio});
     } else {
-        sounds.push_back({soldier_tmpl, {p[0], p[1] + 1.5f, p[2]}, -1, false, false, "soldiervoice.ssc", m.voice});
+        sounds.push_back({tmpl, {at[0], at[1] + 1.5f, at[2]}, source, false, false, "soldiervoice.ssc", m.voice});
+        if (tm != team) return;  // the enemy's voice is heard, not read
     }
-    std::string text = word("RADIO_" + m.text) + (m.extra.empty() ? "" : " " + m.extra);
+    const std::string text = name + ": " + word("RADIO_" + m.text) + (m.extra.empty() ? "" : " " + m.extra);
     std::printf("radio: %s\n", text.c_str());
-    note("You: " + text);
+    note(text);
 }
 
 void Game::step(float t, float dt, const GameInput& in) {
@@ -2735,7 +2763,7 @@ void Game::step(float t, float dt, const GameInput& in) {
     if (!opt.client) sounds.clear();  // a client's: Follower, before show() adds to them
     move_f = move_r = 0;
     if (in.use && !opt.client) get_in_out();
-    if (!opt.client) radio(in.radio);  // shortcut: no radio over the network yet
+    radio(in.radio);
     if (player >= 0) {
         if (cur < 0 && !player_dead)
             hand_dev.update(hand, posture, in.forward != 0, in.right != 0, !phys.character_on_ground(player), dt * 30);
@@ -3148,6 +3176,7 @@ HudInfo Game::hud_info() const {
     float full = std::max(1.0f, hitpoints(soldier_tmpl));
     h.on = true, h.team = team, h.hp = static_cast<int>(std::ceil(std::max(0.0f, player_hp) * 100 / full));  // percent
     h.winner = game.winner;
+    h.hit = std::max(0.0f, 1 - (now - marked_));
     // teammates in sight within 100 m (range guessed), named above the head (2 m)
     if (!player_dead || cur >= 0) {
         Mat4 vp = perspective(cam.fov, 1.0f, 0.5f, 4000.0f) * view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch);

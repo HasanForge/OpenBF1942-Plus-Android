@@ -2136,6 +2136,18 @@ int main() {
             open.spread = 0.05f;  // 15 units
             assert(hud_layout(f, open, 1920, 1080)[0].x + 24 == 960 - 36);
         }
+        {  // a hit: four strokes round the centre, turned, fading with the time left
+            HudInfo t = info;
+            t.hit = 0.25f;
+            std::vector<HudQuad> tq = hud_layout(f, t, 800, 600);
+            assert(tq.size() == hud_layout(f, info, 800, 600).size() + 4);
+            assert(tq[5].x == 387 && tq[5].y == 288 && tq[5].h == 3 && tq[5].angle == -0.8f && tq[5].rgba[3] == 0.25f && tq[8].x == 409);
+        }
+        {  // radio: seven messages, then none until 4 s without trying
+            RadioLimit r;
+            for (int i = 0; i < 7; ++i) assert(r.pass(0));
+            assert(!r.pass(1) && !r.pass(4.5f) && r.pass(8.5f));
+        }
         {  // original textures: the health bar filled from the bottom, the magazine by rounds / magSize over setAmmoBarSize rows
             HudInfo t = info;
             t.hp = 50, t.health_empty = "he", t.health_full = "hf", t.weapon = "w", t.rounds = 5, t.spare = 2, t.mag = 10;

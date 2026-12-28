@@ -49,12 +49,25 @@ Key layout from the Mac client decompilation (`Radio::handleRadioInput`; F1 as t
 
 The maintainer's captures of the original client show the same layout (each category opened once) and how it is drawn: a row of buttons at the top left, each a 64 × 32 texture from `menu/texture/radio/` holding the frame and icon (`icon_f1`–`icon_f8` for the categories, `icon_roger`, `icon_pickup`, `icon_controlpoint_1`–`7` and `_closest`, `icon_cancel`…), with the key ("F1") written on it and a label below (`RADIO_HEADING_<x>`; `RADIO_HEADING_ON_OFF` for F8). Closed: the eight categories in slots at x 31, 96, 160, 225, then 331, 396, 461, 526 (800 × 600 units), labels at y 30. Open: the category's button above its slot, its messages and F8 CANCEL in the row below (y 29), labels on two alternating lines (y 56, 67). Some buttons are drawn greyed; the rule is not known (we draw all lit). F8 shows or hides the closed row.
 
-Radio messages reach the whole team; local ones only teammates within 70 m (`GameServer::radioMessage`). The AI only receives (`AIRadio`); bots send nothing.
+Each message has a number, which is what travels ([network.md](network.md)); by reading `handleRadioInput`, `translateRadioMessage` and `translateLocalMessage`:
+
+| Numbers | Messages |
+|---|---|
+| 1, 2 | roger, negative |
+| 8–14, 15–21 | F2 request and F3 spotted, F1 to F7 |
+| 22–28 | the control points in order; F4, the closest, sends its number. Who hears it works out "attack" or "defend" from who holds the point |
+| 29–32 | F5 local confirm, F3 to F6 |
+| 36–42, 43–49 | F6 alarms and F7 tactics, F1 to F7 |
+| 51–54 | in a vehicle: get in, check your six, abandon ship, need repairs |
+| 55–59 | CTF: go for the enemy flag, protect the flag, get the flag back, protect the carrier; artillery support |
+
+Numbers up to 28 and from 55 on are the team's radio, the others local. They reach the whole team; local ones **everyone** within 70 m, but only teammates read them, the enemy just hears the voice (`GameServer::radioMessage`, `Radio::outputLocalMessage`). The line is the sender's name and the text (the original puts the map square before it, ours does not). Seven messages may be sent, then none until 4 s have gone by without trying. That our order of control points is the original's is unverified. The AI only receives (`AIRadio`); bots send nothing.
 
 ## Use in the engine
 
 A screen-space overlay drawn after the 3D scene:
 - crosshair, as measured on maintainer captures at 1920 × 1080: opaque yellow (254, 254, 0) ticks 2 px thick, 24 × 18 px long, 10 / 7 px off the centre (10 and 4 units of the 800 × 600 layout, stretched per axis), and a 3 × 2 px centre dot. It opens with the weapon's deviation (running: 37 / 28 px), stretched the same way; our deviation-to-gap scale (deviation over the view's half height × 300 units) is unverified. (`Game.setCrossHairRadius 5`, `setCrossHairSize 5` in `menu.con`: meaning unread.)
+- the mark of a hit on the crosshair: four strokes of 3 × 1 units round the centre, turned 0.8 rad into an X with its middle open, in the crosshair's colour, fading evenly over 1 s (`menu/InGame`, `CrossHair/HitIndicationTime`; time from the Mac client's `BFPlayer::update`; not compared with a capture);
 - tickets per team with their flags, above the minimap (top right);
 - health bar and weapon, bottom left, with the soldier's figure right of the bar: the soldier template's `setSoldierStandingIcon` / `setSoldierCrouchIcon` / `setSoldierProneIcon` (`menu/texture/soldier/`) by posture, standing in a vehicle, 64 × 64 units at (89, 522.5) as on maintainer captures;
 - the vehicle's hit points, bottom right;

@@ -51,9 +51,10 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             std::printf("team %d has no spawn group to pick\n", t), ++no_group;
     std::vector<std::unique_ptr<Side>> sides;
     uint32_t now = 0;
-    size_t bytes = 0, packets = 0, biggest = 0, seen = 0, rode = 0;
+    size_t bytes = 0, packets = 0, biggest = 0, seen = 0, rode = 0, shots_heard = 0;
     double off = 0, worst = 0;
     std::unique_ptr<Game> shown;
+    std::map<std::array<int, 3>, int> heard;  // at the standstill: hearer, sender, message
     int levels = 0, level_of = 0;  // levels the clients were told to load; how many when `shown` was made
     Follower follow;
     const int moving = static_cast<int>(seconds * kTickRate), still = 90;
@@ -78,6 +79,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             s->link.update(now);
             for (const Event& e : s->link.events) s->view.receive(e);
             s->link.events.clear();
+            for (const auto& [who, number] : s->view.radio)
+                if (tick >= moving) ++heard[{s->view.me(), who, number}];
+            if (s != sides.front()) s->view.radio.clear();  // the first one's go to its game
             const auto all = s->view.soldiers();
             const auto me = all.find(s->view.me());
             const bool dead = me == all.end() || me->second.dead, scout = s != sides.front();  // the second one always a scout
@@ -91,13 +95,14 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
                 in.use = beat % 30 == 0 && (on_foot || beat == 0), in.crouch = beat > 240, in.select = beat == 100 ? 1 : beat == 200 ? 2 : scout && beat == 110 ? 4 : -1;  // 4: its binoculars, used at 120
                 in.alt_fire = beat == 215;  // the sniper's scope: the view turns at a tenth
             }
+            if (tick == moving + 2 || tick == moving + 3) in.radio = 0;  // the first one's keys: F1, F1, "roger"
             if (s == sides.front() && level_of != levels && s->view.playing() && me != all.end()) {
                 shown.reset(), shown = window(me->second.team);
                 follow = {}, follow.kit = 0, level_of = levels;
             }
             if (s == sides.front() && shown && level_of == levels) {
                 if (!dead && on_foot && tick < moving) shown->cam.yaw += 2 / 57.29578f;
-                for (int i = 0; i < 2; ++i) follow.step(s->view, s->link, *shown, in, static_cast<float>(tick * 2 + i + 1) / 60, 1 / 60.0f), in.use = false;
+                for (int i = 0; i < 2; ++i) follow.step(s->view, s->link, *shown, in, static_cast<float>(tick * 2 + i + 1) / 60, 1 / 60.0f), in.use = false, in.radio = -1, shots_heard += static_cast<size_t>(std::count_if(shown->sounds.begin(), shown->sounds.end(), [](const auto& e) { return e.source >= 0 && !e.effect && e.script.empty(); }));
             } else {
                 s->view.send(s->link, to_action(in, dead || tick >= moving ? 0.0f : 2.0f, 0, on_foot));
             }
@@ -105,6 +110,8 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
                 if (!lossy || !lose()) s->up.push_back({now + 60, std::move(d)});
             s->link.out.clear();
         }
+        if (tick == moving)
+            for (auto& s : sides) s->view.say(1, true), s->view.say(36, false), s->view.say(35, false), s->view.say(1, false);
         srv.update(now);
         host.receive(srv);
         if (tick < moving) {
@@ -199,6 +206,17 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             check(k, who + "animation " + b.lower + " for " + r.lower, b.lower == r.lower, 1, 0);
         }
     }
+    for (const auto& a : sides)
+        for (const auto& b : sides) {
+            const int i = a->view.me(), k = b->view.me();
+            if (i < 0 || k < 0 || i == k) continue;
+            const SoldierState &to = soldiers[static_cast<size_t>(i)], &from = soldiers[static_cast<size_t>(k)];
+            const bool near = std::hypot(to.pos[0] - from.pos[0], to.pos[1] - from.pos[1], to.pos[2] - from.pos[2]) <= 70;
+            const std::string what = "radio from player " + std::to_string(k) + ", message ";
+            const size_t side = a == sides.front() ? 0 : 1;
+            check(side, what + "1", heard[{i, k, 1}], from.dead || from.team != to.team ? 0 : b == sides.front() ? 2 : 1, 0);
+            check(side, what + "36", heard[{i, k, 36}], !from.dead && near, 0), check(side, what + "35", heard[{i, k, 35}], 0, 0);
+        }
     if (shown) {  // the first client's game against the server's: by name and by spawner
         std::map<std::string, const SoldierState*> named;
         const auto places = shown->soldier_states();
@@ -264,9 +282,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
     } else {
         check(0, "a game to show", 0, 1, 0);
     }
-    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu; hits told %zu\n",
+    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu; hits told %zu; others' shots heard %zu; radio messages %zu\n",
                 level.c_str(), seconds, loss * 100, wrong, seen ? off / static_cast<double>(seen) : 0.0, worst, seen, packets,
-                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size(), sides[0]->view.hits + sides[1]->view.hits);
+                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size(), sides[0]->view.hits + sides[1]->view.hits, shots_heard, static_cast<size_t>(std::count_if(heard.begin(), heard.end(), [](const auto& h) { return h.second > 0; })));
     return wrong ? 1 : 0;
 }
 

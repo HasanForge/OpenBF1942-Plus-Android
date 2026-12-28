@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Hit mark in our window, radio between players (E2)
+
+- Our window marks the crosshair when a shot hits, as `menu/InGame` draws it, alone and on a server. Radio messages travel with the original's numbers: people on `obf_server` hear and read each other, the team everywhere and anyone within 70 m for local ones (we had written "teammates": the enemy hears the voice).
+- Found on the way: a client's game threw away the shots and voices of the others before the window played them, so on a server one heard only oneself.
+- `obf_sim --net` now checks who hears which message; both sweeps clean, 78 of 78. Not tried: with the original client, by ear on Windows. Next: kill messages on a client.
+
 ## 2026-12-27 — Spawning on a ship under way (E2)
 
 - The maintainer tried Midway with the original client: all well, but whoever appeared on a moving ship died at once. A soldier in the air lost the velocity of what he stood on, so the ship under him "ran him over" at 16 m/s; a jump on deck left him 26 m astern. He now keeps it, starts with it, and is never run over by what carries him.

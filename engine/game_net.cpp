@@ -387,6 +387,18 @@ void Game::show(const Shown& s) {
     game.winner = !s.over ? 0 : s.tickets[1] >= s.tickets[2] ? 1 : 2;
 }
 
+void Game::hear_radio(int who, int number) {
+    const auto i = shown_places_.find(who);
+    if (i == shown_places_.end() || player < 0 || player_dead) return;
+    const Bot& b = bots[i->second];
+    const RadioLine m = radio_line(number, b.team);
+    if (b.dead || m.text.empty()) return;
+    float p[3];
+    if (b.veh < 0) std::copy(b.pos, b.pos + 3, p);
+    else std::copy_n(phys.transform(vehicles[static_cast<size_t>(b.veh)].id).m + 12, 3, p);
+    say(m, b.name, b.team, b.tmpl, p, static_cast<int>(i->second));
+}
+
 void Game::show_vehicle(Veh& v, const VehicleState& s, const VehicleState* before, bool fresh) {
     if (fresh) {
         ++v.life, v.wrecked = false, v.gear_down = true, v.gear_moving = 0;

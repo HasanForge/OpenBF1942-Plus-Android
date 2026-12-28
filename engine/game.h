@@ -77,6 +77,17 @@ struct GameOptions {
 // WeaponFireArm::setBotSkill (its others and the absolute error unread: ours are guessed).
 constexpr float aim_scale(float skill) { return (1 - 0.75f * skill) / (1 - 0.75f * 0.75f); }
 
+// The original's limit on radio messages: seven, then none until 4 s without trying
+struct RadioLimit {
+    int sent = 0;
+    float last = -10;
+    bool pass(float t) {
+        if (t - last >= 4) sent = 0;
+        last = t;
+        return sent < 7 && ++sent;
+    }
+};
+
 // One frame of player input (keys and mouse, already mapped).
 struct GameInput {
     float throttle = 0, yaw = 0, pitch = 0, roll = 0;  // vehicles, [-1, 1]
@@ -243,12 +254,22 @@ public:
     struct ScoutCamera { int number = 0, team = 0; float until = 0; std::string tmpl; Mat4 at; float target[3] = {}; };
     const std::map<int, ScoutCamera>& scout_cameras() const { return scout_cameras_; }  // by person (index)
     const Conquest& rules() const { return game; }
+    struct RadioLine {
+        std::string text, extra, shown;  // lexicon RADIO_HEADING_<text> / RADIO_<text>; extra: a control point's name
+                                         // (sent); shown: in the menu instead of extra ("CLOSEST")
+        int radio = -1, voice = -1;      // MenuRadioSound patch: to the whole team; SoldierVoice patch: to those near
+        int number = 0;                  // the original's, as it travels
+    };
+    RadioLine radio_line(int number, int tm) const;      // said by one of side tm; empty text: no such message
 
     // A client's game (GameOptions::client): step() moves it on between two calls of show().
     void show(const Shown& s);
     int riding() const { return cur; }                   // the player's vehicle, an index as in vehicle_states(); -1 on foot
     bool dead() const { return player_dead; }
     std::array<float, 3> player_position() const;
+    int take_radio() { return std::exchange(radio_sent_, 0); }  // the message the player sent since the last call; 0 none
+    void hear_radio(int who, int number);                // from that player of the server's
+    void mark_hit() { marked_ = now; }                   // a shot of the player's hit someone
     void push_player(const float by[3]);                 // the server has the player elsewhere: a correction
     std::string kit_template(int tm, int kit) const { auto k = kits.find({tm, kit}); return k == kits.end() ? "" : k->second; }
     std::map<int, SpawnGroup> spawn_groups() const;
@@ -675,11 +696,11 @@ private:
     void parachute_of(const std::string& tmpl);  // chute_k and hands from a soldier template
     float healed_sound_ = -10;
     void radio(int key);
-    struct RadioLine {
-        std::string text, extra, shown;  // lexicon RADIO_HEADING_<text> / RADIO_<text>; extra: a control point's name
-                                         // (sent); shown: in the menu instead of extra ("CLOSEST")
-        int radio = -1, voice = -1;
-    };
+    // A message sounds and shows: name, side and soldier template of who says it, and where
+    void say(const RadioLine& m, const std::string& name, int tm, const std::string& tmpl, const float at[3], int source);
+    RadioLimit radio_limit_;
+    int radio_sent_ = 0;
+    float marked_ = -10;
     std::vector<RadioLine> radio_items() const;  // the open category, by F-key (7); empty text: nothing there
     std::string word(const std::string& key) const;  // lexicon text, else the key
     int radio_menu_ = -1;  // open radio category, -1 closed
