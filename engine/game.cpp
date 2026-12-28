@@ -2732,7 +2732,7 @@ void Game::radio(int key) {
 
 void Game::step(float t, float dt, const GameInput& in) {
     now = t;
-    sounds.clear();
+    if (!opt.client) sounds.clear();  // a client's: Follower, before show() adds to them
     move_f = move_r = 0;
     if (in.use && !opt.client) get_in_out();
     if (!opt.client) radio(in.radio);  // shortcut: no radio over the network yet

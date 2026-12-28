@@ -1154,6 +1154,7 @@ Shown GameClient::shown() const {
 
 void Follower::step(GameClient& net, Client& link, Game& game, const GameInput& in, float t, float dt) {
     constexpr float kDegrees = 57.29578f;
+    game.sounds.clear();
     if (net.tick != tick_ && net.playing() && net.me() >= 0) {
         tick_ = net.tick;
         const Shown s = net.shown();
