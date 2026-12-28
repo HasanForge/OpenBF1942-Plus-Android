@@ -1,6 +1,8 @@
+import os
+import tempfile
 import unittest
 
-from conscript import Con, Vfs, load_level
+from conscript import Con, Vfs, load_level, load_mod
 
 
 def vm_with(files):
@@ -43,6 +45,20 @@ class ConTest(unittest.TestCase):
         t = vm.templates["objecttemplate"]
         self.assertEqual({k: v["id"] for k, v in t.items()}, {"sky": 1, "z": 2, "b": 3, "c": 4})
         self.assertEqual((t["z"]["type"], t["z"]["props"]), ("Bundle", [("a", ["1"])]))  # the first one stays
+
+    def test_mod_path_in_another_case(self):
+        with tempfile.TemporaryDirectory() as d:
+            mod = os.path.join(d, "Mods", "bf1942")
+            os.makedirs(os.path.join(mod, "objects"))
+            with open(os.path.join(mod, "init.con"), "w") as f:
+                f.write("game.addModPath Mods/BF1942/\n")
+            with open(os.path.join(mod, "objects", "a.con"), "w") as f:
+                f.write("ObjectTemplate.create Bundle Jeep\n")
+            self.assertIn("jeep", load_mod(d, "bf1942").templates["objecttemplate"])
+            with open(os.path.join(mod, "init.con"), "w") as f:
+                f.write("game.addModPath Mods/Other/\n")
+            with self.assertRaises(FileNotFoundError):
+                load_mod(d, "bf1942")
 
     def test_nested_if_inside_false_branch(self):
         vm = vm_with({})

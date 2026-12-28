@@ -4,7 +4,6 @@
 |---|---|---|
 | RFA `unk` directory field | open question | constant per archive; meaning unknown |
 | Patch archive override order | unverified | assumed `_NNN` archives override base files |
-| `rfa.py extract` to disk on large archives | untested | full-install check was in-memory only |
 | Pure-Python LZO speed | accepted debt | ~2 min for non-sound archives; fine for tools |
 | CON level load sequence and object file order | partly verified | level order from the server's `Game::load` (mode before StaticObjects); objects/ and animation states still run before the level's Init.con; file order inside objects/ assumed, see [conscript.md](../formats/conscript.md#what-the-engine-loads-by-itself) |
 | Loose files vs archives priority | unverified | `conscript.py` assumes loose files win |
@@ -13,7 +12,7 @@
 | C++ reads `Terrain.con` by line scan | shortcut | `terrain` does not run `conscript`; move it there when terrain needs more settings ([boundaries.md](../architecture/boundaries.md#accepted-exceptions)) |
 | C++ VFS mounts archives only, not loose files | shortcut | add when a mod needs it; `init.con` mod paths read by line scan, `if` blocks not evaluated |
 | Missing colour tiles drawn grey | unverified | original behaviour unknown; only over open sea so far |
-| Audio under WSLg | external | the device stalls for seconds after a minute or so, also in a bare SDL program with no window (see [sound.md](../formats/sound.md#use-in-the-engine)); to check with a native Windows build |
+| Audio under WSLg | external | the device stalls for seconds after a minute or so, also in a bare SDL program with no window (see [sound.md](../formats/sound.md#use-in-the-engine)); native Linux does not have it (2026-12-28), native Windows unchecked |
 | Effects | unverified | field readings fitted by eye ([effects.md](../formats/effects.md)); mesh particle orientation and scale read by eye; part effects at rest positions; impacts face up; wrecks burn 30 s; 400 particles per emitter |
 | Bots ignore vehicles their weapon barely hurts | shortcut | a soldier on foot does not target a vehicle that its weapon would need more than 10 hits to destroy (guessed); the original AI's rule is unread |
 | Outside the world | warned only | the player hears the OutOfCombatArea announcement and the minimap hatches the ground; past the combat area or on material 7 the original also damages soldiers and vehicles: default damage and time allowed unknown (measure in D), see [terrain.md](../formats/terrain.md#material-map-materialmapraw) |

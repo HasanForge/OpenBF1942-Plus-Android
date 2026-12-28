@@ -190,13 +190,24 @@ class Con:
         return collections.Counter(i["template"].lower() for i in self.instances if i["template"].lower() not in known)
 
 
+def find_dir(base, path):
+    """Folder `path` under `base`, in any case: retail scripts write "Mods/BF1942/" for the folder bf1942."""
+    for part in path.strip("/").split("/"):
+        if not os.path.isdir(os.path.join(base, part)):
+            part = next((n for n in sorted(os.listdir(base)) if n.lower() == part.lower()), part)
+        base = os.path.join(base, part)
+    if not os.path.isdir(base):
+        raise FileNotFoundError(f"no mod folder {base}")
+    return base
+
+
 def load_mod(game_dir, mod, level=None, mode="conquest"):
     """Mount the mod stack declared by Mods/<mod>/init.con and load game init + object templates, with a level if given."""
     vm = Con(Vfs())
     with open(os.path.join(game_dir, "Mods", mod, "init.con"), "rb") as f:
         vm.execute(f.read().decode("latin-1"), {})
     for mp in reversed(vm.mod_paths or [f"Mods/{mod}/"]):  # first addModPath has highest priority
-        vm.vfs.mount(os.path.join(game_dir, *mp.strip("/").split("/")))
+        vm.vfs.mount(find_dir(game_dir, mp))
     vm.run("bf1942/game/init.con")
     if level:
         load_level(vm, level, mode)

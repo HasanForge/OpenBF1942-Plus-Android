@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — First tests on native Linux
+
+- Kubuntu, NVIDIA: builds without warnings (GCC 15), both sweeps clean, 78 of 78; the window holds 75 Hz on Wayland and X11; `--gles` pictures equal desktop GL's on 8 levels but for a few pixels; WSLg's audio stalls are gone; `rfa.py extract` wrote all 112 archives, every file with its size.
+- Found: the Python tools mounted nothing, without a word, where file names keep their case (`init.con` says `Mods/BF1942/`, the folder is `bf1942`). `load_mod` now looks in any case, as the engine does, and a missing mod folder is an error.
+- The original client and server run under Wine against ours ([test-original-client.md](../guides/test-original-client.md#on-linux-with-wine)), which needs no second machine. Open: playing there by hand, mouse axes and sound by ear on Linux.
+
 ## 2026-12-28 — Hit mark in our window, radio between players (E2)
 
 - Our window marks the crosshair when a shot hits, as `menu/InGame` draws it, alone and on a server. Radio messages travel with the original's numbers: people on `obf_server` hear and read each other, the team everywhere and anyone within 70 m for local ones (we had written "teammates": the enemy hears the voice).

@@ -74,6 +74,19 @@ Give the agent:
 2. the notes table;
 3. anything odd: no lines at all (the client went elsewhere: check no original server is running and that you joined `<WSL_IP>`), `malformed datagram` lines, a crash.
 
+## On Linux, with Wine
+
+Both original programs run under Wine 10 on the same machine as ours (2026-12-28, Berlin: the client loads the level and sends its actions; nobody played it by hand). Use a copy of the install: the programs write into it. In `<BF1942_DIR>`:
+
+```
+WINEDLLOVERRIDES="d3d8,d3d9=n,b" wine BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0
+wine BF1942_w32ded.exe +game bf1942 +restart 1 +dedicated 1
+```
+
+- The client was tried with DXVK's `d3d8.dll` and `d3d9.dll` in the folder, which the override makes Wine use; without the override it closed at the start.
+- Start the server in a terminal. With its output sent to a file it exited while our client was joining.
+- For several servers at once give each a copy with its own `game.serverPort` and `game.gameSpyPort` in `ServerSettings.con`; the retail file may have neither line.
+
 ## If WSL is not available
 
 `obf_server.exe` is in the Windows release zip and runs the same way in a command prompt (allow it through Windows Firewall when asked). On the same machine as the client, join `127.0.0.1:14567`; the original client accepts it (2026-12-26, zip build, no LAN server around).
