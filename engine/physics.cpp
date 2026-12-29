@@ -1353,9 +1353,9 @@ bool Physics::shot_position(int id, float out[3]) const {
     return false;
 }
 
-void Physics::explode(int id) {
+void Physics::explode(int id, bool blast) {
     for (auto& s : p_->shots)
-        if (s.id == id) s.ttl = 0, s.resting = false;
+        if (s.id == id) s.ttl = 0, s.resting = false, s.radius = blast ? s.radius : 0;
 }
 
 std::vector<Physics::Hit> Physics::take_hits() { return std::exchange(p_->hits, {}); }

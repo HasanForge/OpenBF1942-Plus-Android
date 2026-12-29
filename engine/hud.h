@@ -96,6 +96,11 @@ struct HudInfo {
     std::string soldier_icon;  // the soldier template's setSoldierStandingIcon / CrouchIcon / ProneIcon by posture
     std::string health_empty, health_full;  // menu/texture/ingame/healthbar_*_<kit>_64x64 (the vehicle's on board)
     std::string ammo_empty, ammo_full;      // the weapon's setAmmoBar / setAmmoBarFill
+    // setHudAmmoType ATIcon*: setAmmoIcon in place of the magazine, a bar beside the panel (1 ReloadBar and 2 HeatBar: the
+    // rounds left, 3 StrengthBar: a throw's strength, not filled), its rounds' and (setHasMag) magazines' numbers
+    std::string ammo_icon;
+    int ammo_bar = 0;
+    bool ammo_number = true, ammo_mags = true;
     float ammo_rows = 0;                    // setAmmoBarSize: texels of the fill, from the bottom
     float ammo_x = 5, ammo_y = -11;         // setAmomBarPosX / PosY (sic): from the panel's left, the screen's bottom
     std::string flag_tex[2];
@@ -110,6 +115,9 @@ struct HudInfo {
     };
     std::vector<VehicleWeapon> vehicle_weapons;                // teams 1, 2: their soldiers' setMinimapIcon (national flag)
     int mag = 0;                            // magSize: a full fill
+    int recover = 0;                        // the medic pack (1) or the wrench (2) at work: Recover/ShowRecover
+    float recovered = 0;                    // the hit points of who or what it heals, 0..1
+    bool depot_heals = false, depot_repairs = false, depot_ammo = false;  // in a supply depot's reach: its pictures
     float world = 0, map_x = 0, map_z = 0;  // minimap: world size (0: none), the point it centres on
     float map_area[4] = {};                 // what the large map covers: x, z, width, height; width 0: the whole world
     std::vector<MapIcon> icons;

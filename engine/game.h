@@ -186,7 +186,7 @@ struct Ammo {
     static Ammo full(const WeaponDef& w);
     bool take(float t);    // one round; an empty magazine starts the reload
     void reload(float t, const WeaponDef& w);  // starts one if a spare magazine is left and none is running
-    void tick(float t, const WeaponDef& w);    // a finished reload fills the magazine
+    void tick(float t, const WeaponDef& w, float step = 0);  // a finished reload fills the magazine; a healing pack recovers
     bool reloading(float t) const { return t < reload_until; }
     float refill = 0;  // rounds received from a supply depot towards the next spare magazine
     bool supply(float rounds, const WeaponDef& w);  // adds rounds, as spare magazines up to numOfMag; true: one more
@@ -442,13 +442,18 @@ private:
     std::map<std::string, Gear> gears_;  // by vehicle template
     void landing_gear(float dt);
 
-    struct Depot {  // placed SupplyDepot (ammo boxes, medic lockers, airfield and vehicle depots; half-tracks' are not placed)
-        float pos[3] = {}, radius = 0, health = 0;
-        bool soldiers = true, vehicles = false;      // workOnSoldiers, workOnVehicles  // health: hit points per second (setHealth second value; unverified)
+    struct Depot {  // SupplyDepot: ammo boxes, medic lockers, airfield and vehicle depots, half-tracks' and ships' own
+        float pos[3] = {}, radius = 2, health = 0.5f;  // health: a soldier's hit points per second (setHealth's second value)
+        int veh = -1;                                // on this vehicle, pos in its space
+        bool soldiers = true, vehicles = false;      // workOnSoldiers, workOnVehicles
         int team = 0;                                // 0: both
-        std::map<int, float> ammo;                   // ammoType -> rounds per second (addAmmoType third value; unverified)
+        std::map<int, float> ammo;                   // ammoType -> rounds per second (addAmmoType third value)
+        std::map<std::string, float> repairs;        // vehicle template -> hit points every half second (addVehicleType third value)
     };
     std::vector<Depot> depots;
+    void find_depots(const std::string& n, const Mat4& at, int veh, int depth);
+    bool in_depot(const Depot& d, const float p[3]) const;
+    float repair_wait_ = 0;  // since the depots' last repairs
     void supply(float step);
     void respawn_vehicles();
     int respawned_vehicles = 0;
@@ -564,6 +569,8 @@ private:
     void add_vehicle(const std::string& name, Mat4 world, int team = 0);
     const ConObject* object_template(const std::string& n) const;
     float hitpoints(const std::string& n) const;
+    float template_number(const std::string& n, const char* key, float none) const;
+    float full_hp(const Veh& v) const;
     std::string primary(int tm, int kt) const;
     std::vector<std::string> kit_weapons(int tm, int kt) const;  // kit order, those with a projectile and medic packs
     int spawn_team(const SpawnPt& sp, int who) const;  // who: 1 the player, 2 a bot
@@ -720,6 +727,7 @@ private:
         float near = 0;
         int owner = -1;           // -1 the player, else the bot that placed it
         float radius = 0, at = 0;  // a bot's pack: its blast radius, when it was left
+        std::string projectile;
     };
     std::vector<Placed> placed;
     void placed_charges();
@@ -734,11 +742,14 @@ private:
     std::string display(const std::string& tmpl) const;  // a template's name as written (Sherman, Panzerschreck)
     void kill_line(const Killer* k, const std::string& victim);  // "Killer [weapon] Victim" in the killer's colour
     void announce(int patch);  // a GamePlay.ssc announcement to the player, in its language
-    // A medic pack in use by the soldier at p (source: as in SoundEvent)
+    // A medic pack or wrench in use by the soldier at p (source: as in SoundEvent)
     void heal(float t, const float p[3], int tm, const std::string& tmpl, float& hp, const WeaponDef& pack, Ammo& ammo, float& next, float& shot, int source);
     void hurt(Bot& b, float d, int tag, const Killer* k = nullptr, const float* from = nullptr);  // from: where it came from
     void parachute_of(const std::string& tmpl);  // chute_k and hands from a soldier template
+    bool mend(const float p[3], int tm, const std::string& tmpl, int source);
     float healed_sound_ = -10;
+    int recover_ = 0;                             // what the player's pack last healed: HudInfo::recover
+    float recover_until_ = -1, recovered_ = 0;    // shown until then; its share of hit points
     void radio(int key);
     // A message sounds and shows: name, side and soldier template of who says it, and where
     void say(const RadioLine& m, const std::string& name, int tm, const std::string& tmpl, const float at[3], int source);

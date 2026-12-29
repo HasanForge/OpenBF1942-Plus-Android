@@ -97,7 +97,7 @@ void Game::drive_human(Bot& b, size_t bi, float t, float step) {
     if (int want = b.lying ? 2 : in.crouch ? 1 : 0; want != b.posture && phys.set_posture(b.ch, want)) b.posture = want;
     const size_t next = charge_slot(b.loadout, b.slot, b.ammo, in.alt_fire && !b.alt_held, in.select);
     arm(b, next != b.slot || in.select < 0 ? next : slot_of(b.loadout, in.select));
-    b.ammo.tick(t, b.weapon);
+    b.ammo.tick(t, b.weapon, step);
     if (in.reload) b.ammo.reload(t, b.weapon);
     b.move_f = in.forward, b.move_r = in.right, b.moving = in.forward != 0 || in.right != 0;
     walk(b.ch, b.pace, b.yaw / 57.29578f, b.posture, in.forward, in.right, in.jump, in.slow, step);
@@ -141,7 +141,7 @@ void Game::shoot(Bot& b, size_t bi) {
     deviate(vel, b.dev.total, rng, b.in.number > 0 ? b.in.number - 1 : b.in.number);
     b.dev.shot(b.weapon);
     const int id = fire(b.weapon, pos, vel, -1, b.ch, b.team);
-    if (id >= 0 && b.weapon.bounce && b.weapon.ttl > 60) placed.push_back({id, b.weapon.near, static_cast<int>(bi), b.weapon.radius, now});
+    if (id >= 0 && b.weapon.bounce && b.weapon.ttl > 60) placed.push_back({id, b.weapon.near, static_cast<int>(bi), b.weapon.radius, now, b.weapon.projectile});
     effect(b.weapon.muzzle, pos, d, false);
     sounds.push_back({b.weapon.name, {pos[0], pos[1], pos[2]}, static_cast<int>(bi)});
 }
@@ -472,6 +472,8 @@ void Game::show_soldier(Bot& b, size_t bi, const SoldierState& s, int veh, int s
         b.held_first = model == armory_.end() ? 0 : model->second.first, b.held_parts = model == armory_.end() ? 0 : model->second.second;
     } else if (on_foot && b.veh < 0) {
         for (int n = std::min(b.ammo.rounds - s.rounds, 4); s.rounds >= 0 && !b.weapon.heals && n > 0; --n) shoot(b, bi);
+        if (b.weapon.heals && s.rounds >= 0 && s.rounds < b.ammo.rounds)
+            b.last_shot = now, sounds.push_back({b.weapon.name, {b.pos[0], b.pos[1] + 1, b.pos[2]}, static_cast<int>(bi)});
     }
     if (s.rounds >= 0) b.ammo.rounds = s.rounds, b.ammo.spare = std::max(0, s.mags - 1);
     if (!reloads(s.upper)) b.ammo.reload_until = -1;

@@ -220,6 +220,17 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
         if (!in.reloading) V(mx, my + 64 - rows, 32, rows, in.ammo_full, 0, (64 - rows) / 64, 1, 1);
         vtext(std::to_string(in.rounds), px + 38, 530, 12, in.rounds == 0 && in.spare == 0 && !in.reloading ? axis : white, true);
         vtext(std::to_string(in.spare), px + 56, 575, 10, white, true);
+    } else if (!in.ammo_icon.empty()) {  // menu/InGame, Ammo/AmmoType 2-6; the maintainer's captures of the original agree
+        V(691, 527, 64, 64, "menu/texture/ingame/ammobar_soldier_panel_64x64", 0, 0, 1, 1);
+        V(694, 552, 64, 32, in.ammo_icon, 0, 0, 1, 1);
+        if (in.ammo_bar) {
+            const std::string bar = in.ammo_bar == 1 ? "menu/texture/ingame/reloadtimebar_" : "menu/texture/ingame/heatbar_";
+            const float rows = in.ammo_bar == 3 || in.mag <= 0 ? 0 : 42 * std::clamp(static_cast<float>(in.rounds) / static_cast<float>(in.mag), 0.0f, 1.0f);
+            V(736, 527, 32, 64, bar + "empty_32x64", 0, 0, 1, 1);
+            if (rows > 0) V(736, 527 + 42 - rows, 32, rows, bar + "full_32x64", 0, (42 - rows) / 64, 1, 42 / 64.0f);
+        }
+        if (in.ammo_number && in.rounds >= 0) vtext(std::to_string(in.rounds), 729, 530, 12, in.rounds == 0 && in.spare == 0 && !in.reloading ? axis : white, true);
+        if (in.ammo_mags && in.rounds >= 0) vtext(std::to_string(in.spare), 747, 575, 10, white, true);
     } else if (!in.weapon.empty() && in.vehicle_icon.empty()) {
         std::string wl = in.weapon;
         if (in.rounds >= 0) wl += "  " + std::to_string(in.rounds) + " / " + std::to_string(in.spare) + (in.reloading ? "  RELOADING" : "");
@@ -254,6 +265,17 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
         std::string v = in.vehicle + "  " + std::to_string(in.vehicle_hp);
         text(v, W - 10 * s - text_width(f, v, s), in.ammo_empty.empty() ? by : 527 * sy - lh, white);
     }
+
+    // what the medic pack or the wrench heals, left of the ammunition; at a supply depot, what it gives (menu/InGame)
+    if (in.recover) {
+        const std::string bar = in.recover == 1 ? "menu/texture/ingame/medicbar_" : "menu/texture/ingame/vehicle_healthbar_";
+        const float rows = 64 * std::clamp(in.recovered, 0.0f, 1.0f);
+        V(668, 527, 32, 64, bar + "empty_32x64", 0, 0, 1, 1);
+        V(668, 527 + 64 - rows, 32, rows, bar + "full_32x64", 0, (64 - rows) / 64, 1, 1);
+    }
+    if (in.depot_heals) V(720, 302, 64, 64, "menu/texture/icon_heal", 0, 0, 1, 1);
+    if (in.depot_repairs) V(720, 372, 64, 64, "menu/texture/icon_repair", 0, 0, 1, 1);
+    if (in.depot_ammo) V(720, 442, 64, 64, "menu/texture/icon_reload", 0, 0, 1, 1);
 
     // the weapon bar (menu/InGame, Weapon/SelectingWeapon): six 64-unit cells from (210, 525), the chosen one's ground lit
     if (!in.weapon_icons.empty()) {

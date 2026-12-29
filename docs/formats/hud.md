@@ -92,6 +92,12 @@ Each seat's `PlayerControlObject` names it: `setVehicleIcon "Vehicle/Icon_sherma
 
 Measured on the captures (800 × 600 units): the soldier's health bar stays; the vehicle's green bar (`vehicle_healthbar_*_32x64`) at (174, 525.5); the picture at (199, 450), 128 × 128, with a blue dot at the icon position (matches within a unit); per weapon, primary from x 550 and secondary from 670: a small bar (reload: green and segmented; heat: dark) at y 547, the ammunition bar (`ammobar_*_32x64`) 19 to the right, then the panel (`ammobar_vehicle_panel_64x64`) with the icon 40 to the right, the count at its top left (we show the rounds and fill the bar by rounds / `magSize`: the primary from the seat's weapon, the secondary from its alternate one, a tank's coaxial gun or an aircraft's bombs). A single weapon icon goes in the right slot (guessed). The soldier's posture figure and the turret dial are listed above.
 
+## Icon weapons, healing and depots
+
+`setHudAmmoType` says what the ammunition panel shows: 0 `ATNone` nothing (knives), 1 `ATAmmoBar` the magazine, 2 `ATIcon`, 3 `ATIconAndStrengthBar` (grenades), 4 `ATIconAndReloadBar` (wrench), 5 `ATIconNoText`, 6 `ATIconAndHeatBar` (medic pack) (Mac client's reader of the type). From 2 on: `setAmmoIcon`, 64 × 32 at (694, 552); the rounds, but not for 4–6; the magazines with `setHasMag 1`; a bar at (736, 527) in its top 42 rows, `reloadtimebar_*` for 4 and `heatbar_*` for 3 and 6, filled by the rounds left (3: by the throw's strength, which we do not have, so it stays empty). **Checked** against original captures with the wrench, the medic pack and explosives.
+
+While the medic pack or the wrench heals, and a second after, a bar at (668, 527) shows its patient: `medicbar_*` or `vehicle_healthbar_*`, a vehicle's counted from its `criticalDamage` up (`Recover/ShowRecover` 1 and 2). In a depot's reach the right side shows what it gives: `icon_heal` (720, 302), `icon_repair` (720, 372) in a vehicle it repairs, `icon_reload` (720, 442) for ammunition one carries. Positions from `menu/InGame`.
+
 ## Weapon bar
 
 A row of the kit's weapons along the bottom while one is chosen. Layout from `menu/InGame` (the `CullNode` on `Weapon/SelectingWeapon`), behaviour from the Mac client (`menu::Weapon`, `BFSoldier::enableItem`, `Setup::processPlayerInput`); checked by eye in our window, not against a capture.

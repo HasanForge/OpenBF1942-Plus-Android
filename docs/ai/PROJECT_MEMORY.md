@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Wrench, repair points and mines taken up
+
+- The engineer's wrench repairs vehicles and, crouched, takes up mines; repair points repair the vehicles they list; packs drain and recover as in the original ([weapons.md](../formats/weapons.md)). Only an object's first depot was read, at the object's centre: ammo boxes now also rearm vehicles, docks work along their length, half-tracks and ships supply those beside them.
+- Weapons without a magazine show their icon and bar instead of a line of text, as original captures do ([hud.md](../formats/hud.md#icon-weapons-healing-and-depots)). Tried in a scripted game on four levels, on the server's side and in pictures; the level sweep is clean. Not tried: with the original client, by ear.
+- Open: bots do not repair; vehicles at critical damage do not burn down. `obf_sim --net` at 60 s shows 1 to 4 differences on Berlin, Kursk, Midway and Stalingrad, the same ones before this change.
+
 ## 2026-12-29 — Release v0.4.0 published
 
 - Everything since v0.3.0, with notes and four new screenshots (weapon bar, Spitfire, spawn screen, scoreboard), taken in a game folder without a profile so that no player name shows.

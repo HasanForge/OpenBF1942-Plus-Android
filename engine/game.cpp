@@ -306,32 +306,13 @@ Game::Game(const Vfs& vfs_, Con& con_, const Heightmap& hm_, const TerrainInfo& 
                 }
                 break;
             }
-        // Supply depots under placed objects (Ammobox -> AmmoboxSupplyDepot); shortcut: at the root's position.
-        std::function<const ConObject*(const std::string&, int)> depot_of = [&](const std::string& n, int depth) -> const ConObject* {
-            const ConObject* t = object_template(n);
-            if (!t || depth > 6) return nullptr;
-            if (lower(t->type) == "supplydepot") return t;
-            for (auto& [k, a] : t->props)
-                if (k == "addtemplate" && !a.empty())
-                    if (const ConObject* d = depot_of(a[0], depth + 1)) return d;
-            return nullptr;
-        };
-        for (auto& inst : con.instances) {
-            const ConObject* t = inst.deleted ? nullptr : depot_of(inst.name, 0);
-            if (!t) continue;
-            Depot d;
-            for (auto& [k, a] : t->props) {
-                if (a.empty()) continue;
-                if (k == "radius") d.radius = static_cast<float>(std::atof(a[0].c_str()));
-                else if (k == "team") d.team = std::atoi(a[0].c_str());
-                else if (k == "workonsoldiers") d.soldiers = std::atoi(a[0].c_str()) != 0;
-                else if (k == "workonvehicles") d.vehicles = std::atoi(a[0].c_str()) != 0;
-                else if (k == "sethealth" && a.size() >= 2) d.health = std::max(0.0f, static_cast<float>(std::atof(a[1].c_str())));
-                else if (k == "addammotype" && a.size() >= 3) d.ammo[std::atoi(a[0].c_str())] = static_cast<float>(std::atof(a[2].c_str()));
-            }
+        for (auto& inst : con.instances) {  // supply depots under placed objects (Ammobox -> AmmoboxSupplyDepot, one more for vehicles)
+            if (inst.deleted) continue;
+            float pos[3] = {}, rot[3] = {};
             for (auto& [k, a] : inst.props)
-                if (k == "absoluteposition" && !a.empty()) parse_vec3(a[0], d.pos);
-            if ((d.soldiers || d.vehicles) && d.radius > 0 && (d.health > 0 || !d.ammo.empty())) depots.push_back(d);
+                if (k == "absoluteposition" && !a.empty()) parse_vec3(a[0], pos);
+                else if (k == "rotation" && !a.empty()) parse_vec3(a[0], rot);
+            find_depots(inst.name, translate(pos[0], pos[1], pos[2]) * rotation_ypr(rot[0], rot[1], rot[2]), -1, 0);
         }
         if (auto sm = con.settings.find("spawnpointmanager"); sm != con.settings.end()) {
             int g = -1;
@@ -859,6 +840,7 @@ void Game::add_vehicle(const std::string& name, Mat4 world, int team_on) {
         }
     }
     vehicles.push_back(v);
+    find_depots(name, Mat4::identity(), static_cast<int>(vehicles.size()) - 1, 0);
 }
 
 // The SpawnPoint templates under template `n` (addTemplate children, setPosition / setRotation), each with its
@@ -916,6 +898,17 @@ const ConObject* Game::object_template(const std::string& n) const {
     auto it = ot.find(lower(n));
     return it == ot.end() ? nullptr : &it->second;
 }
+
+// A number a template sets, or `none`
+float Game::template_number(const std::string& n, const char* key, float none) const {
+    if (const ConObject* o = object_template(n))
+        for (auto& [k, a] : o->props)
+            if (k == key && !a.empty())
+                if (const float x = static_cast<float>(std::atof(a[0].c_str())); std::isfinite(x) && x >= 0) none = x;
+    return none;
+}
+
+float Game::full_hp(const Veh& v) const { return std::max(1.0f, template_number(v.name, "maxhitpoints", hitpoints(v.name))); }
 
 float Game::hitpoints(const std::string& n) const {
     const ConObject* t = object_template(n);
@@ -1184,8 +1177,14 @@ void Ammo::reload(float t, const WeaponDef& w) {
     if (!unlimited && !reloading(t) && reload_until < 0 && spare > 0 && rounds < w.mag_size) reload_until = t + w.reload;
 }
 
-void Ammo::tick(float t, const WeaponDef& w) {
+void Ammo::tick(float t, const WeaponDef& w, float step) {
     if (unlimited) return;
+    if (w.heals) {  // its charge comes back by reloadTime rounds, whole, at each of the original's 30 updates a second
+        refill += step * 30 * std::floor(w.reload);
+        const int n = static_cast<int>(refill);
+        refill -= static_cast<float>(n), rounds = std::min(w.mag_size, rounds + n);
+        return;
+    }
     if (reload_until >= 0 && t >= reload_until) {
         // shortcut: rounds left in the old magazine are lost, as with a clip; per-weapon rules (allowReloadOnEmptyClipOnly) unread
         rounds = w.mag_size, --spare, reload_until = -1;
@@ -1257,7 +1256,6 @@ void deviate(float vel[3], float dev, std::mt19937& rng, int number, const Mat4*
     for (int i = 0; i < 3; ++i) vel[i] += r[i] * a + u[i] * b;
 }
 
-// Soldiers inside a depot's radius get ammunition (spare magazines) and hit points.
 // A destroyed vehicle comes back at its spawner after MinSpawnDelay + (MaxSpawnDelay - MinSpawnDelay) x (1 - players /
 // maximum), the dedicated server's ObjectSpawner::calcSpawnDelay (fewer players, longer waits). shortcut: counted from
 // its destruction, abandoned vehicles (TimeToLive,
@@ -1275,11 +1273,58 @@ void Game::respawn_vehicles() {
     }
 }
 
+// The SupplyDepots under template n placed at `at` (in vehicle veh's space, unless -1). Defaults: the Mac client's template.
+void Game::find_depots(const std::string& n, const Mat4& at, int veh, int depth) {
+    const ConObject* t = object_template(n);
+    if (!t || depth > 12) return;
+    if (lower(t->type) == "supplydepot") {
+        Depot d;
+        d.veh = veh, std::copy(at.m + 12, at.m + 15, d.pos);
+        const auto rate = [](const std::string& s) {
+            const float x = static_cast<float>(std::atof(s.c_str()));
+            return std::isfinite(x) ? std::max(0.0f, x) : 0.0f;
+        };
+        for (auto& [k, a] : t->props) {
+            if (a.empty()) continue;
+            if (k == "radius") d.radius = rate(a[0]);
+            else if (k == "team") d.team = std::atoi(a[0].c_str());
+            else if (k == "workonsoldiers") d.soldiers = std::atoi(a[0].c_str()) != 0;
+            else if (k == "workonvehicles") d.vehicles = std::atoi(a[0].c_str()) != 0;
+            else if (k == "sethealth" && a.size() >= 2) d.health = rate(a[1]);
+            else if (k == "addammotype" && a.size() >= 3) d.ammo[std::atoi(a[0].c_str())] = rate(a[2]);
+            else if (k == "addvehicletype" && a.size() >= 3) d.repairs[lower(a[0])] = rate(a[2]);
+        }
+        if (d.soldiers || d.vehicles) depots.push_back(std::move(d));
+        return;
+    }
+    std::vector<std::pair<std::string, std::array<float, 6>>> kids;
+    for (auto& [k, a] : t->props) {
+        if (a.empty()) continue;
+        if (k == "addtemplate") kids.push_back({a[0], {}});
+        else if (k == "setposition" && !kids.empty()) parse_vec3(a[0], kids.back().second.data());
+        else if (k == "setrotation" && !kids.empty()) parse_vec3(a[0], kids.back().second.data() + 3);
+    }
+    for (auto& [kn, pr] : kids) find_depots(kn, at * translate(pr[0], pr[1], pr[2]) * rotation_ypr(pr[3], pr[4], pr[5]), veh, depth + 1);
+}
+
+// Whether depot d works at p: on a half-track or a ship it moves along, and ends with it
+bool Game::in_depot(const Depot& d, const float p[3]) const {
+    Mat4 at = translate(d.pos[0], d.pos[1], d.pos[2]);
+    if (d.veh >= 0) {
+        const Veh& v = vehicles[static_cast<size_t>(d.veh)];
+        if (v.wrecked) return false;
+        at = phys.transform(v.id) * at;
+    }
+    const float x = p[0] - at.m[12], y = p[1] - at.m[13], z = p[2] - at.m[14];
+    return x * x + y * y + z * z <= d.radius * d.radius;
+}
+
+// What depots give: ammunition and soldiers' hit points by the second, vehicles' at each of a depot's updates, every
+// half second (Mac client SupplyDepot::update, repairVehicle; SupplyDepotTemplate's 0.5).
 void Game::supply(float step) {
     auto at = [&](const float p[3], int tm, Ammo& ammo, const WeaponDef& w, float& hp, float full, const std::string& tmpl, int source) {
         for (const Depot& d : depots) {
-            float dx = p[0] - d.pos[0], dy = p[1] - d.pos[1], dz = p[2] - d.pos[2];
-            if (!d.soldiers || (d.team && d.team != tm) || dx * dx + dy * dy + dz * dz > d.radius * d.radius) continue;
+            if (!d.soldiers || (d.team && d.team != tm) || !in_depot(d, p)) continue;
             auto r = d.ammo.find(w.ammo_type);
             if (r != d.ammo.end() && ammo.supply(r->second * step, w))  // a magazine more: SoldierRefillAmmo
                 sounds.push_back({tmpl, {p[0], p[1] + 1, p[2]}, source, false, false, "soldierrefillammo.ssc", 0});
@@ -1293,17 +1338,20 @@ void Game::supply(float step) {
     }
     for (size_t i = 0; i < bots.size(); ++i)
         if (Bot& b = bots[i]; !b.dead) at(b.pos, b.team, b.ammo, b.weapon, b.hp, hitpoints(b.tmpl), b.tmpl, static_cast<int>(i));
-    // Vehicles get rounds for their seats' weapons by ammoType (shortcut: setHealth / addVehicleType repairs not applied)
+    repair_wait_ += step;
+    const bool repairs = repair_wait_ > 0.5f;
+    if (repairs) repair_wait_ = 0;
     for (Veh& v : vehicles) {
         if (v.wrecked) continue;
         Mat4 m = phys.transform(v.id);
         for (const Depot& d : depots) {
-            float dx = m.m[12] - d.pos[0], dy = m.m[13] - d.pos[1], dz = m.m[14] - d.pos[2];
-            if (!d.vehicles || (d.team && v.team && d.team != v.team) || dx * dx + dy * dy + dz * dz > d.radius * d.radius) continue;
+            if (!d.vehicles || (d.team && v.team && d.team != v.team) || !in_depot(d, m.m + 12)) continue;
             for (Seat& st : v.seats) {
                 if (auto r = d.ammo.find(st.weapon.ammo_type); r != d.ammo.end()) st.ammo.supply(r->second * step, st.weapon);
                 if (auto r = d.ammo.find(st.alt.ammo_type); !st.alt.name.empty() && r != d.ammo.end()) st.alt_ammo.supply(r->second * step, st.alt);
             }
+            if (!repairs) continue;
+            if (auto r = d.repairs.find(lower(v.name)); r != d.repairs.end()) v.hp = std::max(v.hp, std::min(full_hp(v), v.hp + r->second));
         }
     }
 }
@@ -1314,7 +1362,7 @@ int Game::nearest_depot(const float pos[3], int tm, const WeaponDef& w) const {
     for (size_t i = 0; i < depots.size(); ++i) {
         const Depot& d = depots[i];
         float dx = pos[0] - d.pos[0], dz = pos[2] - d.pos[2];
-        if (!d.soldiers || (d.team && d.team != tm) || !d.ammo.count(w.ammo_type) || dx * dx + dz * dz >= bd) continue;
+        if (!d.soldiers || d.veh >= 0 || (d.team && d.team != tm) || !d.ammo.count(w.ammo_type) || dx * dx + dz * dz >= bd) continue;
         bd = dx * dx + dz * dz, best = static_cast<int>(i);
     }
     return best;
@@ -1441,7 +1489,7 @@ void Game::fire(float t) {
         int id = fire(hand, pos, vel, -1, player, team);
         last_shot = t;
         if (!first_person) effect(hand.muzzle, pos, d, false);  // shortcut: none in first person (the 1p gun is drawn apart)
-        if (id >= 0 && hand.bounce && hand.ttl > 60) placed.push_back({id, hand.near, -1, hand.radius, t});  // not a grenade: waits for a trigger
+        if (id >= 0 && hand.bounce && hand.ttl > 60) placed.push_back({id, hand.near, -1, hand.radius, t, hand.projectile});  // not a grenade: waits for a trigger
         sounds.push_back({hand.name, {pos[0], pos[1], pos[2]}, -1});
     }
 }
@@ -1455,7 +1503,7 @@ void Game::lay_charges(Bot& b, size_t bi, float t) {
         if (!a.take(t)) return false;
         float pos[3] = {b.pos[0], b.pos[1] + 0.5f, b.pos[2]}, vel[3] = {0, -1, 0};
         int id = fire(w, pos, vel, -1, b.ch, b.team);
-        if (id >= 0) placed.push_back({id, w.near, static_cast<int>(bi), w.radius, t});
+        if (id >= 0) placed.push_back({id, w.near, static_cast<int>(bi), w.radius, t, w.projectile});
         sounds.push_back({w.name, {pos[0], pos[1], pos[2]}, static_cast<int>(bi)});
         b.next_mine = t + wait;
         return true;
@@ -1484,21 +1532,23 @@ void Game::lay_charges(Bot& b, size_t bi, float t) {
     }
 }
 
-// Medic pack (Mac client BFSoldier::useMedPack): each round (roundOfFire) heals the first hurt teammate within
-// healDistance by healFactor hit points, else the medic itself by selfHealFactor (the soldier template's,
-// CommonSoldierData.inc: 10 m, 0.25, 0.15; hit points per round inferred). The healed soldier plays
-// SoldierHealedByMedic, at most once a second.
+// Medic pack and wrench ("healing type"): a use takes roundOfFire of the charge, which comes back by itself
+// (Ammo::tick), and needs more than reloadTime of it (Mac client FireArms::Fire, BFSoldier::handleMessage).
+// Medic pack (BFSoldier::useMedPack): each use heals the first hurt teammate within healDistance by healFactor hit
+// points, else the medic itself by selfHealFactor (the soldier template's, CommonSoldierData.inc: 10 m, 0.25, 0.15;
+// hit points per use inferred). The healed soldier plays SoldierHealedByMedic, at most once a second.
 void Game::heal(float t, const float p[3], int tm, const std::string& tmpl, float& hp, const WeaponDef& pack, Ammo& ammo, float& next, float& shot, int source) {
-    if (t < next) return;
-    float dist = 10, other = 0.25f, self = 0.15f;
-    if (const ConObject* o = object_template(tmpl))
-        for (auto& [k, a] : o->props) {
-            float x = a.empty() ? 0.0f : static_cast<float>(std::atof(a[0].c_str()));
-            if (!std::isfinite(x) || x < 0) continue;
-            if (k == "healdistance") dist = x;
-            else if (k == "healfactor") other = x;
-            else if (k == "selfhealfactor") self = x;
-        }
+    if (t < next || (!ammo.unlimited && ammo.rounds <= static_cast<int>(pack.reload))) return;
+    const auto used = [&] {
+        if (!ammo.unlimited) ammo.rounds = std::max(0, ammo.rounds - static_cast<int>(1 / pack.interval + 0.5f));
+        next = t + pack.interval, shot = t;
+        sounds.push_back({pack.name, {p[0], p[1] + 1, p[2]}, source});
+    };
+    if (lower(pack.name) == "repairpack") {
+        if (mend(p, tm, tmpl, source)) used();
+        return;
+    }
+    const float dist = template_number(tmpl, "healdistance", 10), other = template_number(tmpl, "healfactor", 0.25f), self = template_number(tmpl, "selfhealfactor", 0.15f);
     Bot* best = nullptr;
     for (Bot& b : bots) {
         if (&b.hp == &hp || b.dead || b.veh >= 0 || b.team != tm || b.hp >= hitpoints(b.tmpl)) continue;
@@ -1510,14 +1560,53 @@ void Game::heal(float t, const float p[3], int tm, const std::string& tmpl, floa
     }
     float full = hitpoints(tmpl);
     if (!best && hp >= full) return;  // nobody to heal: the pack is not used
-    if (!ammo.take(t)) return;
-    next = t + pack.interval, shot = t;
+    used();
     if (best) best->hp = std::min(hitpoints(best->tmpl), best->hp + other);
     else hp = std::min(full, hp + self);
+    if (source < 0) recover_ = 1, recover_until_ = t + 1, recovered_ = best ? best->hp / hitpoints(best->tmpl) : hp / full;
     if (t - healed_sound_ < 1) return;
     healed_sound_ = t;
     const float* at = best ? best->pos : p;
     sounds.push_back({best ? best->tmpl : tmpl, {at[0], at[1] + 1, at[2]}, best ? static_cast<int>(best - bots.data()) : source, false, false, "soldierhealedbymedic.ssc", 0});
+}
+
+// One use of the wrench (Mac client BFSoldier::useRepairPack); false: nothing to do there. Crouched it takes up a mine
+// or explosive pack within disarmMinesDistance, anyone's, and a round of it if the soldier's kit has them. Else the
+// nearest damaged vehicle of its side or nobody's within repairDistance of its hull gets repairFactor hit points; a
+// ship at its critical damage is beyond it. shortcut: the hull's half length for the original's bounding radius.
+bool Game::mend(const float p[3], int tm, const std::string& tmpl, int source) {
+    const auto apart = [&](const float q[3]) {
+        const float x = q[0] - p[0], y = q[1] - p[1], z = q[2] - p[2];
+        return x * x + y * y + z * z;
+    };
+    if ((source < 0 ? posture : bots[static_cast<size_t>(source)].posture) == 1) {
+        const float reach = template_number(tmpl, "disarmminesdistance", 2);
+        for (size_t i = 0; i < placed.size(); ++i) {
+            float q[3];
+            if (!phys.shot_position(placed[i].shot, q) || apart(q) > reach * reach) continue;
+            for (auto& [w, left] : source < 0 ? loadout : bots[static_cast<size_t>(source)].loadout)
+                if (w.projectile == placed[i].projectile) left.supply(1, w);
+            phys.explode(placed[i].shot, false);
+            placed.erase(placed.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+        return false;
+    }
+    const float reach = template_number(tmpl, "repairdistance", 2);
+    Veh* best = nullptr;
+    float near = 0, critical = 0;
+    for (Veh& v : vehicles) {
+        if (v.wrecked || (v.team && v.team != tm) || v.hp >= full_hp(v)) continue;
+        const float d = apart(phys.transform(v.id).m + 12), c = template_number(v.name, "criticaldamage", 0);
+        if (d > (reach + v.len) * (reach + v.len) || (v.ship && v.hp <= c)) continue;
+        if (best && (d >= near || v.len > best->len)) continue;
+        best = &v, near = d, critical = c;
+    }
+    if (!best) return false;
+    const float full = full_hp(*best);
+    if (!opt.client) best->hp = std::min(full, best->hp + template_number(tmpl, "repairfactor", 0.15f));
+    if (source < 0) recover_ = 2, recover_until_ = now + 1, recovered_ = (best->hp - critical) / std::max(1.0f, full - critical);
+    return true;
 }
 
 std::vector<Game::LoopSound> Game::loop_sounds(float dt) {
@@ -2867,7 +2956,7 @@ void Game::step(float t, float dt, const GameInput& in) {
         }
         if (int want = lying ? 2 : in.crouch ? 1 : 0; cur < 0 && !player_dead && want != posture && phys.set_posture(player, want)) posture = want;
         placed_charges();
-        hand_ammo.tick(t, hand);
+        hand_ammo.tick(t, hand, dt);
         if (in.reload) hand_ammo.reload(t, hand);
         if (bool r = hand_ammo.reloading(t); r && !was_reloading && !player_dead) {
             float p[3];
@@ -2977,7 +3066,7 @@ void Game::demo(float sim_seconds) {
 // then sim_seconds of conquest; prints the track, the game and how far the parked vehicles moved while settling.
 void Game::demo_play(float sim_seconds) {
     auto tick = [&] {
-        hand_ammo.tick(now, hand);
+        hand_ammo.tick(now, hand, 1.0f / 60);
         think(now, 1.0f / 60);
         phys.step(1.0f / 60);
         apply_hits();
@@ -3348,25 +3437,29 @@ HudInfo Game::hud_info() const {
         for (auto& [k, a] : st->props)
             if (k == want && !a.empty()) h.soldier_icon = menu_texture(a[0]);
     }
+    std::string kind;
     if (const ConObject* w = cur < 0 ? object_template(hand.name) : nullptr)
         for (auto& [k, a] : w->props) {
             if (a.empty()) continue;
             if (k == "setammobar") h.ammo_empty = menu_texture(a[0]);
+            else if (k == "sethudammotype") kind = lower(a[0]);
+            else if (k == "setammoicon") h.ammo_icon = menu_texture(a[0]);
+            else if (k == "sethasmag") h.ammo_mags = std::atoi(a[0].c_str()) != 0;
             else if (k == "setammobarfill") h.ammo_full = menu_texture(a[0]);
             else if (k == "setamombarposx" || k == "setammobarposx") h.ammo_x = std::clamp(static_cast<float>(std::atof(a[0].c_str())), -64.0f, 64.0f);
             else if (k == "setamombarposy" || k == "setammobarposy") h.ammo_y = std::clamp(static_cast<float>(std::atof(a[0].c_str())), -64.0f, 64.0f);
             else if (k == "setammobarsize") h.ammo_rows = std::isfinite(std::atof(a[0].c_str())) ? static_cast<float>(std::atof(a[0].c_str())) : 0.0f;
         }
     if (h.ammo_full.empty()) h.ammo_empty.clear();
+    if (kind.rfind("aticon", 0) != 0) h.ammo_icon.clear();
+    h.ammo_bar = kind == "aticonandreloadbar" ? 1 : kind == "aticonandheatbar" ? 2 : kind == "aticonandstrengthbar" ? 3 : 0;
+    h.ammo_number = h.ammo_bar != 1 && h.ammo_bar != 2 && kind != "aticonnotext";
+    if (cur < 0 && h.ammo_icon.empty() && h.ammo_empty.empty()) h.weapon.clear();  // ATNone, a knife's: nothing is shown
     for (int t = 1; t <= 2; ++t)
         if (team_skins.count(t)) h.flag_tex[t - 1] = minimap_icon(team_skins.at(t), nullptr);
     if (cur >= 0) {  // the seat's HUD: setVehicleIcon, setVehicleIconPos, its weapons' icons and bar kinds
         const Veh& v = vehicles[static_cast<size_t>(cur)];
-        float full = 0;
-        if (const ConObject* t = object_template(v.name))
-            for (auto& [k, a] : t->props)
-                if ((k == "maxhitpoints" || (k == "hitpoints" && full <= 0)) && !a.empty()) full = static_cast<float>(std::atof(a[0].c_str()));
-        h.vehicle_frac = std::clamp(v.hp / (std::isfinite(full) && full > 0 ? full : 100.0f), 0.0f, 1.0f);
+        h.vehicle_frac = std::clamp(v.hp / full_hp(v), 0.0f, 1.0f);
         int n = 2;
         std::string icon[2], bar[2];
         if (const ConObject* t = object_template(v.seats[static_cast<size_t>(seat)].pco))
@@ -3396,6 +3489,22 @@ HudInfo Game::hud_info() const {
             }
     }
     h.mag = hand.mag_size;
+    if (cur < 0 && hand.heals && now < recover_until_) h.recover = recover_, h.recovered = std::clamp(recovered_, 0.0f, 1.0f);
+    if (!player_dead) {  // at a depot: what it gives (Mac client SupplyDepot::show*IconInMenu)
+        const auto at = player_position();
+        for (const Depot& d : depots) {
+            if ((d.team && d.team != team) || !(cur < 0 ? d.soldiers : d.vehicles) || !in_depot(d, at.data())) continue;
+            const auto stocks = [&](const WeaponDef& w) { return !w.name.empty() && d.ammo.count(w.ammo_type) > 0; };
+            if (cur < 0) {
+                h.depot_heals |= d.health > 0;
+                for (const auto& [w, left] : loadout) h.depot_ammo |= stocks(w);
+            } else {
+                const Veh& v = vehicles[static_cast<size_t>(cur)];
+                h.depot_repairs |= d.repairs.count(lower(v.name)) > 0;
+                h.depot_ammo |= stocks(v.seats[static_cast<size_t>(seat)].weapon) || stocks(v.seats[static_cast<size_t>(seat)].alt);
+            }
+        }
+    }
     if (cur >= 0) {
         const Veh& v = vehicles[static_cast<size_t>(cur)];
         h.vehicle = v.name, h.vehicle_hp = static_cast<int>(std::ceil(std::max(0.0f, v.hp)));

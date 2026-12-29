@@ -243,7 +243,7 @@ public:
     int fire(const float pos[3], const float vel[3], int material, int material2, float ttl, int ignore_vehicle = -1,
              int ignore_character = -1, int tag = 0, float radius = 0, bool bounce = false, float gravity = 1);
     bool shot_position(int id, float out[3]) const;  // false once it is gone
-    void explode(int id);                            // ends it at the next step (a hit there if it has a radius)
+    void explode(int id, bool blast = true);         // ends it at the next step (a hit there if it has a radius); no blast: gone
     std::vector<Hit> take_hits();                       // since the last call
     // Nothing between a and b except the given soldiers and vehicle (the looker and its target).
     bool line_of_sight(const float a[3], const float b[3], int ignore_character, int target_character, int target_vehicle,

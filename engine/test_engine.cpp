@@ -2251,6 +2251,23 @@ int main() {
             assert(std::fabs(af.h - 20 * 0.8f) < 1e-4f && std::fabs(af.v0 - 44.0f / 64) < 1e-5f);  // half of 40 rows
             assert(std::fabs(af.x - (691 + 5) * 0.8f) < 1e-4f && std::fabs(af.y + af.h - (600 - 11) * 0.8f) < 1e-3f);  // setAmomBarPosX / Y
         }
+        {  // a weapon with an icon in place of a magazine: panel, icon, bar and its fill; no numbers for the wrench
+            HudInfo t = info;
+            t.ammo_icon = "icon", t.ammo_bar = 1, t.ammo_number = t.ammo_mags = false, t.rounds = 1500, t.mag = 3000;
+            const std::vector<HudQuad> iq = hud_layout(f, t, 800, 600);
+            const auto full = std::find_if(iq.begin(), iq.end(), [](const HudQuad& b) { return b.tex == "menu/texture/ingame/reloadtimebar_full_32x64"; });
+            assert(full != iq.end() && full->x == 736 && full->y == 548 && full->h == 21);
+            assert(std::count_if(iq.begin(), iq.end(), [](const HudQuad& b) { return b.tex == "icon" && b.x == 694 && b.y == 552; }) == 1);
+        }
+        {  // the wrench at work: the vehicle's bar left of the ammunition; a depot's pictures down the right side
+            HudInfo t = info;
+            const size_t before = hud_layout(f, t, 800, 600).size();
+            t.recover = 2, t.recovered = 0.25f, t.depot_repairs = t.depot_ammo = true;
+            const std::vector<HudQuad> rq = hud_layout(f, t, 800, 600);
+            assert(rq.size() == before + 4);
+            const auto full = std::find_if(rq.begin(), rq.end(), [](const HudQuad& b) { return b.tex == "menu/texture/ingame/vehicle_healthbar_full_32x64"; });
+            assert(full != rq.end() && full->x == 668 && full->h == 16 && full->y == 575 && full->v0 == 0.75f);
+        }
         {  // vehicle: health bar filled by hit points, the picture with the seat dot, one weapon icon in the right slot
             HudInfo v = info;
             v.vehicle_icon = "vi", v.seat_x = 54, v.seat_y = 103, v.vehicle_frac = 0.5f, v.vehicle_weapons = {{"wi", 1, 15, 0.25f}};
@@ -2348,6 +2365,14 @@ int main() {
         assert(a.spare == 1 && a.refill == 0);
         assert(!a.supply(5, w));
         assert(a.spare == 1);
+        WeaponDef wrench;  // a healing pack: its charge comes back by floor(reloadTime) 30 times a second, up to magSize
+        wrench.heals = true, wrench.mag_size = 3000, wrench.mags = 1, wrench.reload = 1.1f;
+        Ammo charge = Ammo::full(wrench);
+        charge.rounds = 100;
+        for (int i = 0; i < 60; ++i) charge.tick(0, wrench, 1 / 60.0f);
+        assert(charge.rounds >= 129 && charge.rounds <= 130 && !charge.reloading(0));
+        charge.tick(0, wrench, 1000);
+        assert(charge.rounds == 3000);
         WeaponDef gun;  // a vehicle gun: one magazine, no reload; a depot puts rounds back one by one
         gun.mag_size = 30, gun.mags = 1;
         Ammo g = Ammo::full(gun);
