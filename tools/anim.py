@@ -15,7 +15,7 @@ def _names(d, o, count):
     out = []
     for _ in range(count):
         (n,) = struct.unpack_from("<H", d, o)
-        out.append(d[o + 2:o + 2 + n].rstrip(b"\0").decode("latin-1"))
+        out.append(d[o + 2:o + 2 + n].rstrip(b"\0 ").decode("latin-1"))
         o += 2 + n
     return out, o
 

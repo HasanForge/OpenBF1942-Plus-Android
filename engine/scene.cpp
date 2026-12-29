@@ -68,7 +68,7 @@ struct Builder {
                 if (type == "animatedmesh" && (!vfs.has(skin) || !vfs.has(anim.skeleton))) skin.clear();
                 std::string lm = con.level_dir + "/objectlightmaps/" + file + "_" + anim.root_pos + ".tga";
                 if (type != "standardmesh" || anim.root_pos.empty() || !vfs.has(lm)) lm.clear();
-                return void(out.push_back({p, world, type == "animatedmesh" ? skin : "", anim.skeleton, anim.states, lm, owner, anim.spawned, anim.spawn, anim.bone, team, anim.cockpit}));
+                return void(out.push_back({p, world, type == "animatedmesh" ? skin : "", anim.skeleton, anim.states, lm, owner, anim.spawned, anim.spawn, anim.bone, team, {}, {}, anim.cockpit}));
             }
         ++skipped["missing mesh file"];
     }
@@ -128,6 +128,9 @@ struct Builder {
         bool invisible = false;
         for (auto& [k, a] : t->props)
             if (k == "createinvisible" && !a.empty() && std::atoi(a[0].c_str()) != 0) invisible = true;
+        float uv_speed[3] = {};  // "u/v"; its own geometry's only: a track's wheels hang below it
+        for (auto& [k, a] : t->props)
+            if (k == "setanimatedtexturespeed" && !a.empty()) parse_vec3(a[0], uv_speed);
         std::vector<Child> children;
         for (auto& [k, a] : t->props) {
             if (a.empty()) continue;
@@ -138,7 +141,11 @@ struct Builder {
                 const ConObject* g = anim.team_geometry.empty() ? nullptr : find("geometrytemplate", a[0]);
                 if (g && lower(g->type) == "animatedmesh")
                     for (auto& [tm, gn] : anim.team_geometry) geometry(gn, world, anim, lower(name), tm);
-                else geometry(a[0], world, anim, lower(name));
+                else {
+                    const size_t before = out.size();
+                    geometry(a[0], world, anim, lower(name));
+                    if (out.size() > before) std::copy(uv_speed, uv_speed + 2, out.back().uv_speed);
+                }
             }
             else if (k == "addtemplate") children.push_back({a[0], {}, {}, {}});
             // setPosition/setRotation after addTemplate place that child relative to the parent.

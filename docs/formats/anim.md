@@ -59,7 +59,7 @@ Biped animations (`Bip01` root) are in 3ds Max space: up is −z, facing +y, the
 
 Hand weapons have their own skeleton:
 - The root is `Bip01 R Hand`. It is the hand's local transform from the soldier rig (translation 0.305 along the forearm) and is not used.
-- A main bone (`Base`, `Thompson`, `Bar1918`; `useSkeletonPartAsMain`) is a child of the root, with parts under it (`trigger`, `mag`, `clip`; `bindToSkeletonPart` on the child template).
+- A main bone (`Base`, `Thompson`, `Bar1918`; `useSkeletonPartAsMain`) is a child of the root, with parts under it (`trigger`, `mag`, `clip`; `bindToSkeletonPart` on the child template). Bone names may be padded with spaces (`"SIKTE     "`, the scope of the K98 and No4 sniper rifles, bound as `SIKTE`): both readers drop them.
 - The soldier skeleton has a `Thompson` bone under `Bip01 R Hand` with the same local transform as `thompson.ske`'s main bone.
 
 We draw each part at:

@@ -536,6 +536,7 @@ struct Physics::Impl {
         std::vector<std::array<float, 2>> looks;  // per seat: c_PIMouseLookX / Y
         std::vector<float> wheel_steer, deflection;
         std::vector<float> wheel_spin, wheel_offset;  // degrees; metres up the spring from the model position
+        std::array<float, 2> track_run{};                     // Physics::track_run, left and right
         std::map<std::pair<std::string, int>, std::array<float, 3>> angle;  // generic joints, degrees
         std::map<std::pair<std::string, int>, std::array<float, 3>> rate;   // their speeds, of 16 x setMaxSpeed
         bool wet = false;  // centre of mass under the water level (water impacts on entering)
@@ -995,10 +996,14 @@ void Physics::Impl::forces(Vehicle& v) {
     IgnoreSingleBodyFilter self(v.id);
     RayCastSettings rs;
     rs.SetBackFaceMode(EBackFaceMode::CollideWithBackFaces);  // wheel rays only: a few meshes are wound the other way
+    // Drawing: wheels roll with the ground at the hull's forward speed; tracks and the wheels in them at their side's.
+    float gauge = 0;
+    for (const WheelDef& w : d.wheels) gauge = std::max(gauge, std::fabs(w.pos[0]));
+    const auto roll_speed = [&](float side) { return lin.Dot(T.GetAxisZ()) - (side < 0 ? -1.0f : side > 0 ? 1.0f : 0.0f) * yaw_rate * gauge; };
+    v.track_run[0] += roll_speed(-1) * kStep, v.track_run[1] += roll_speed(1) * kStep;
     for (size_t i = 0; i < d.wheels.size(); ++i) {
         const WheelDef& w = d.wheels[i];
-        // Drawing: wheels roll with the ground; unloaded (dummy) rollers with the hull's forward speed.
-        v.wheel_spin[i] = std::fmod(v.wheel_spin[i] + lin.Dot(T.GetAxisZ()) / w.radius * kStep * 57.29578f, 360.0f);
+        v.wheel_spin[i] = std::fmod(v.wheel_spin[i] + roll_speed(d.tracked ? w.pos[0] : 0) / w.radius * kStep * 57.29578f, 360.0f);
         if (w.strength <= 0) continue;
         float target = v.steer * w.steer_deg, step = w.steer_rate > 0 ? w.steer_rate * kStep : 1e9f;
         v.wheel_steer[i] += std::clamp(target - v.wheel_steer[i], -step, step);
@@ -1208,6 +1213,11 @@ Mat4 Physics::joint(int vehicle, const std::string& name, int occurrence) const 
     auto a = v.angle.find(it->first);
     if (a != v.angle.end()) m = m * rotation_ypr(a->second[0], a->second[1], a->second[2]);
     return m;
+}
+
+float Physics::track_run(int vehicle, float x) const {
+    const auto& r = p_->vehicles.at(static_cast<size_t>(vehicle)).track_run;
+    return std::fabs(x) < 0.1f ? (r[0] + r[1]) / 2 : r[x > 0];
 }
 
 // Nearest armour triangle along a ray (vehicle space, Moller-Trumbore); its material, or -1.

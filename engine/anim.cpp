@@ -27,7 +27,7 @@ struct Reader {
         need(n);
         std::string s(reinterpret_cast<const char*>(&d[o]), n);
         o += n;
-        while (!s.empty() && s.back() == '\0') s.pop_back();  // same as Python rstrip
+        while (!s.empty() && (s.back() == '\0' || s.back() == ' ')) s.pop_back();  // "SIKTE     ", the sniper rifles' scope
         return s;
     }
 };

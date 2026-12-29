@@ -185,11 +185,14 @@ Sweep in deep water, all 17 ships of bf1942: upright, without drift; big ships a
 | Part | Motion |
 |---|---|
 | `RotationalBundle` | per axis (yaw / pitch / roll = `setInputToYaw/Pitch/Roll`): absolute inputs (`c_PIYaw`, `c_PIPitch`, `c_PIRoll`, `c_PIThrottle`) drive towards `setMinRotation` / `setMaxRotation` at `setMaxSpeed` °/s, back to 0 with `setAutomaticReset`; `c_PIMouseLookX/Y` turn at `setMaxSpeed` and stop at the limits if any (turret yaw has none). Direction: sign of `setAcceleration`. Steering hubs, steering wheels, turrets, guns, the LCVP ramp Inputs may be numbers: 0 yaw, 1 pitch, 2 roll, 3 throttle, 4 and 5 mouse look x and y (stationary MG42 and Browning, the Panzer IV's machine gun, six XPack2 vehicles) |
-| `Spring` | rolls with the ground speed (dummy rollers with the hull's) and is pushed up from its model position by its spring's compression; rollers by the mean of the others |
+| `Spring` | rolls with the ground speed (dummy rollers with the hull's; under a tank, its side's) and is pushed up from its model position by its spring's compression; rollers by the mean of the others |
 | `Wing` | pitched by its deflection × range |
+| `AnimatedBundle` with `setAnimatedTextureSpeed u/v` (tracks: 27 templates in bf1942) | the texture of its own geometry slides by the speed × the ground its side has covered (hull speed and yaw at the outermost wheel; one mesh for both sides takes the mean) × 60 |
 | Meshes directly under a `c_ETPlane` engine | propeller spin, 300 + 1,500 × throttle °/s (guessed) |
 
-Not moved: `Engine` rotation (a car's wheels hang under it), `AnimatedBundle` (tracks, hand IK), `LandingGear` retraction, ships' `FloatingBundle` pitch input.
+Track speed: the Mac client (`AnimatedBundle::updateAnimations`) adds speed × the side's track speed in m/s (engine state × gear ratio, see the gearbox) at every picture, so its tracks run faster at a higher frame rate; our 60 a second is an assumption. At that rate the links slip: staying put on the ground would take about 170–320 a second by the meshes' u per metre. The sign is read from the meshes: on the ground side u grows forwards where the speed is negative (Sherman, Panzer IV, Hanomag) and backwards where it is positive (T34), so the offset is taken away from u. Ours follows the ground, not the engine: a tank held by a wall does not spin its tracks.
+
+Not moved: `Engine` rotation (a car's wheels hang under it), `AnimatedBundle` skeletons (track sag, hand IK), `LandingGear` retraction, ships' `FloatingBundle` pitch input.
 
 ## Soldiers on foot (implemented, unverified)
 

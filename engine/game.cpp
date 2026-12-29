@@ -3059,7 +3059,14 @@ void Game::pose() {
         bool inside = mine && gunner_view && has_eye_ && std::any_of(parts.begin(), parts.end(), cockpit);
         const Seat* my_seat = mine && seat >= 0 && static_cast<size_t>(seat) < v.seats.size() ? &v.seats[static_cast<size_t>(seat)] : nullptr;
         for (size_t i = 0; i < parts.size() && i < v.parts; ++i) {
-            scene[v.first + i].world = parts[i].world;
+            DrawItem& it = scene[v.first + i];
+            it.world = parts[i].world;
+            if (it.uv_speed[0] != 0 || it.uv_speed[1] != 0) {
+                // The Mac client adds speed x the side's track speed (m/s) at every picture; 60 a second is ours. Its sign
+                // is against u on the ground side of every mesh, so the offset is taken away.
+                const float x = (it.world.m[12] - t.m[12]) * t.m[0] + (it.world.m[13] - t.m[13]) * t.m[1] + (it.world.m[14] - t.m[14]) * t.m[2];
+                for (int k = 0; k < 2; ++k) it.uv[k] = std::fmod(-60 * it.uv_speed[k] * phys.track_run(v.id, x), 1.0f);
+            }
             if (inside) {
                 bool keep = cockpit(parts[i]) ||
                             (my_seat && std::any_of(my_seat->guns.begin(), my_seat->guns.end(), [&](const Gun& g) { return parts[i].owner == g.def.name; }));

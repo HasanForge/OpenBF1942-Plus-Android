@@ -32,6 +32,7 @@ uniform mat4 vp;
 uniform mat4 model;
 uniform vec3 cam_right;
 uniform int sprite;  // 1 for tree meshes
+uniform vec2 scroll;  // a tank's track: how far its texture has moved
 out vec3 wpos;
 out vec3 wnrm;
 out vec2 tuv;
@@ -45,7 +46,7 @@ void main() {
         wpos += (cam_right * corner.x - vec3(0.0, 1.0, 0.0) * corner.y) * s;
         wnrm = vec3(0.0, 1.0, 0.0);
     }
-    tuv = uv;
+    tuv = uv + scroll;
     gl_Position = vp * vec4(wpos, 1.0);
 })";
 
@@ -351,7 +352,7 @@ struct Renderer::Impl {
     std::map<std::string, std::shared_ptr<Animation>> anims;
     std::map<std::string, std::shared_ptr<Skeleton>> skeletons;  // by path
     std::multimap<size_t, Mat4> held;  // this frame's held-weapon parts; a networked game shares a model between soldiers
-    GLint u_sprite = -1, u_has_lm = -1, u_vp = -1, u_model = -1, u_mode = -1, u_right = -1, u_cam = -1;
+    GLint u_scroll = -1, u_sprite = -1, u_has_lm = -1, u_vp = -1, u_model = -1, u_mode = -1, u_right = -1, u_cam = -1;
     const Vfs& vfs;
 
     Impl(const Vfs& vfs, Con& con, const Heightmap& hm, const TerrainInfo& info, const std::vector<DrawItem>& scene, bool objects);
@@ -784,7 +785,7 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     // shortcut: lightmaps average 0.13-0.21 (Wake, El Alamein, Berlin, Bocage), so x2 (D3D MODULATE2X,
     // the usual lightmap blend of the era) is assumed; x1 leaves buildings at ~20% brightness. Unverified.
     glUniform1f(glGetUniformLocation(prog, "lm_scale"), 2.0f);
-    u_sprite = glGetUniformLocation(prog, "sprite"), u_has_lm = glGetUniformLocation(prog, "has_lm");
+    u_scroll = glGetUniformLocation(prog, "scroll"), u_sprite = glGetUniformLocation(prog, "sprite"), u_has_lm = glGetUniformLocation(prog, "has_lm");
     u_vp = glGetUniformLocation(prog, "vp"), u_model = glGetUniformLocation(prog, "model"), u_mode = glGetUniformLocation(prog, "mode"),
     u_right = glGetUniformLocation(prog, "cam_right"), u_cam = glGetUniformLocation(prog, "cam_pos");
     {
@@ -984,10 +985,13 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             }
             glUniformMatrix4fv(u_model, 1, GL_FALSE, at.m);
             glBindVertexArray(g.vao);
+            const bool rolls = item.uv[0] != 0 || item.uv[1] != 0;
+            if (rolls) glUniform2f(u_scroll, item.uv[0], item.uv[1]);
             for (auto& p : g.parts) {
                 glBindTexture(GL_TEXTURE_2D, p.tex);
                 glDrawElements(GL_TRIANGLES, p.count, GL_UNSIGNED_INT, reinterpret_cast<void*>(p.offset));
             }
+            if (rolls) glUniform2f(u_scroll, 0, 0);
             if (show_collision && g.col_vao) {
                 glUniform1i(u_mode, 5);
                 glDisable(GL_DEPTH_TEST);

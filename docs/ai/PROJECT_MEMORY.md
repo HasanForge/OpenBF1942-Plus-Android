@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Tracks run, the sniper's scope shows, a pointer over the paused game
+
+- From the maintainer's play test. The menu over a paused game had no pointer: the game's captured mouse was never let go. The sniper rifles' scope hung on the main bone, inside the rifle: its bone's name is padded with spaces in the file ([anim.md](../formats/anim.md#held-weapons-unverified)).
+- Tracks slide their texture by `setAnimatedTextureSpeed` and the ground their side covers, so a tank turning on the spot runs them opposite ways, its wheels too ([vehicles.md](../formats/vehicles.md)).
+- Open: the original's rate depends on its frame rate; our 60 a second is an assumption.
+
 ## 2026-12-28 — Spawn point, kit and large map
 
 - The player chooses where to appear and with which kit, on the original's own screen: the kit panel is the subtree of `menu/InGame` drawn with the menu code, the map and its clicks follow the Mac client's `MenuMapNode` ([hud.md](../formats/hud.md#spawn-screen-and-large-map)). M shows the large map, Enter the screen at any time. The same on a server, whose spawn requests now carry the choice.

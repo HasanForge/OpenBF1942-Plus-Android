@@ -110,6 +110,7 @@ struct Window {
     // Draws here from now on: at the start, and in a game when the menu over it has gone.
     void take() {
         SDL_GL_MakeCurrent(win, ctx);
+        SDL_SetRelativeMouseMode(SDL_FALSE);  // a menu over a game needs its pointer; the game takes the mouse each frame
         SDL_PumpEvents();
         SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);  // keys and clicks meant for the screen before; closing the window stays
     }

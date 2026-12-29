@@ -415,10 +415,10 @@ int main() {
         // Skeleton: Root at origin, Tip 1 m along x.
         u32(1), u32(2), nm("Root"), u16(0xffff);
         for (float f : {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f}) f32(f);
-        nm("Tip"), u16(0);
+        nm("Tip   "), u16(0);  // padded, as the sniper rifles' scope bone
         for (float f : {1.f, 0.f, 0.f, 1.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f}) f32(f);
         Skeleton ske = ske_parse(d);
-        assert(ske.size() == 2 && ske[1].parent == 0 && ske[1].local.m[12] == 1.0f);
+        assert(ske.size() == 2 && ske[1].name == "Tip" && ske[1].parent == 0 && ske[1].local.m[12] == 1.0f);
         // Skin: one vertex at (1, 0.5, 0) on Tip with offset (0, 0.5, 0).
         d.clear();
         u32(1), u32(1), f32(1), f32(0.5f), f32(0), d.push_back(1), u16(0), f32(1), f32(0), f32(0.5f), f32(0), u16(1), nm("Tip");
@@ -601,6 +601,7 @@ int main() {
         float heading = std::atan2(t.m[8], t.m[10]) * 57.29578f;  // +z forward, positive = turned right
         // Nearing 0.6 x 32 deg/s by 1.3/s: 19.2 x (2 - (1 - e^-2.6) / 1.3) = 25 degrees in 2 s
         assert(heading > 21 && heading < 28 && std::fabs(t.m[12] - 30) < 0.5f && std::fabs(t.m[14] - 90) < 0.5f);
+        assert(phys.track_run(k, -1) > 0.2f && std::fabs(phys.track_run(k, -1) + phys.track_run(k, 1)) < 0.1f);  // left on, right back
         float spin[3];
         phys.drive(k, 0, 0);
         for (int i = 0; i < 60; ++i) phys.step(1.0f / 60);
@@ -1179,7 +1180,7 @@ int main() {
         Vfs vfs;
         std::string c = "GeometryTemplate.create StandardMesh Out_M1\nGeometryTemplate.file Out_M1\n"
                         "GeometryTemplate.create StandardMesh 1P_In_M1\nGeometryTemplate.file 1P_In_M1\n"
-                        "ObjectTemplate.create SimpleObject Ext\nObjectTemplate.geometry Out_M1\n"
+                        "ObjectTemplate.create SimpleObject Ext\nObjectTemplate.geometry Out_M1\nObjectTemplate.setAnimatedTextureSpeed -0.006/0\n"
                         "ObjectTemplate.create SimpleObject Int\nObjectTemplate.geometry 1P_In_M1\n"
                         "ObjectTemplate.create LodObject Pit\nObjectTemplate.addTemplate Ext\nObjectTemplate.addTemplate Int\n"
                         "ObjectTemplate.create Camera Cam\n"
@@ -1194,6 +1195,7 @@ int main() {
         std::vector<Node> nodes;
         std::vector<DrawItem> items = build_object(con, vfs, "Tank", Mat4::identity(), skipped, nullptr, nullptr, false, &nodes);
         assert(items.size() == 2 && items[0].cockpit == 1 && items[1].cockpit == 2);
+        assert(items[0].uv_speed[0] == -0.006f && items[1].uv_speed[0] == 0);  // a track's texture, its own geometry's only
         assert(nodes.size() == 5 && nodes[4].type == "camera" && nodes[4].depth == 1 && std::fabs(nodes[4].world.m[13] - 1) < 1e-6f);
     }
 

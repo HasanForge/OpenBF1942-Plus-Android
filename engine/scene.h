@@ -22,6 +22,8 @@ struct DrawItem {
     int spawn = -1;        // index into build_scene's spawn points, if spawned
     std::string bone;      // skeleton bone it follows: bindToSkeletonPart / useSkeletonPartAsMain (hand weapons)
     int team = 0;          // a ControlPoint's setTeamGeometry variant (its flag for team 1 or 2); 0 for everything else
+    float uv_speed[2] = {};  // AnimatedBundle's setAnimatedTextureSpeed: a tank's track
+    float uv[2] = {};        // how far its texture has moved
     int cockpit = 0;       // a cockpit LodObject's part: 1 the outside, 2 the inside (1P_ geometry), shown in first person
 };
 

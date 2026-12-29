@@ -217,6 +217,8 @@ public:
     void look(int vehicle, float x, float y, int seat = 0);  // c_PIMouseLookX / Y in [-1, 1]: that seat's turrets and guns
     // Local transform of a moving part for build_object (identity for parts that do not move).
     Mat4 joint(int vehicle, const std::string& name, int occurrence) const;
+    // Metres of ground its track has run over (drawing), on the side of x: below 0 left, above right, 0 both sides' mean.
+    float track_run(int vehicle, float x) const;
     void step(float dt);  // fixed 60 Hz substeps
     Mat4 transform(int vehicle) const;
     float speed(int vehicle) const;  // m/s
