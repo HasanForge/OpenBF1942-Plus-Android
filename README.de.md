@@ -18,19 +18,23 @@
 
 <table>
   <tr>
-    <td><img src="docs/images/first_person.jpg" alt="El Alamein in der Ego-Ansicht, ein Kamerad voraus"></td>
+    <td><img src="docs/images/first_person.jpg" alt="El Alamein in der Ego-Ansicht, Waffenwahl in der Leiste unten"></td>
     <td><img src="docs/images/landing.jpg" alt="Soldaten waten am Omaha Beach an Land, ein Sherman im Sand"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/aircraft.jpg" alt="Ein Bot fliegt eine Bf 109 in der Luftschlacht um England"></td>
+    <td><img src="docs/images/aircraft.jpg" alt="Eine Spitfire über El Alamein mit eingefahrenem Fahrwerk"></td>
     <td><img src="docs/images/tanks.jpg" alt="Sherman-Panzer und ein Jeep bei El Alamein, Flugzeuge am Himmel"></td>
   </tr>
   <tr>
     <td><img src="docs/images/stalingrad.jpg" alt="Ein von Bots besetzter T-34 in Stalingrad"></td>
     <td><img src="docs/images/menu.jpg" alt="Das originale Menü für das Sofortgefecht, von unserer Engine gezeichnet"></td>
   </tr>
+  <tr>
+    <td><img src="docs/images/spawn.jpg" alt="Der originale Einstiegsbildschirm: Kits, große Karte und Einstiegspunkte"></td>
+    <td><img src="docs/images/scoreboard.jpg" alt="Die originale Punktetafel in Berlin"></td>
+  </tr>
 </table>
-<p align="center"><sub>El Alamein, Omaha Beach, die Luftschlacht um England, Stalingrad und das Originalmenü, von OpenBF1942-Plus aus den Dateien der Verkaufsversion gezeichnet. Fahrzeuge und Kameraden werden von seinen Bots gesteuert.</sub></p>
+<p align="center"><sub>El Alamein, Omaha Beach, Stalingrad und das Originalmenü, von OpenBF1942-Plus aus den Dateien der Verkaufsversion gezeichnet. Fahrzeuge und Kameraden werden von seinen Bots gesteuert.</sub></p>
 
 ## Was heute funktioniert
 
@@ -47,7 +51,7 @@
 - **Netzwerkforschung**: zwei Sitzungen zwischen Originalclient und -server aufgezeichnet; Transport, Serverabfrage, Masterserver, 51 Spielereignisse und alle aufgezeichneten Objektaktualisierungen entschlüsselt ([network.md](docs/formats/network.md)); unser eigener Server, `obf_server`, führt ein Level mit seinen Bots aus und mehrere Personen können aus dem Spielfenster (`--connect`) über das Protokoll des Originals beitreten (ein Originalclient tritt bei und spielt auf Berlin; früher Stand mit bekannten Lücken).
 
 > [!NOTE]
-> **Früher Prototyp.** Nur Teile wurden von einem Menschen ausprobiert, und viele Werte sind noch Vermutungen. Das originale Hauptmenü funktioniert bis zu einem Gefecht gegen Bots; Höchstgeschwindigkeit und Gänge der Panzer sowie das Laufen des Soldaten sind an einer Aufnahme des Originals kalibriert, Autos noch nicht. Der Mehrspielermodus steht erst am Anfang (das Originalspiel auf unserem Server, von einer Person auf Berlin ausprobiert), Bots bleiben stellenweise noch stecken, und Berlins Straßen sind immer noch dunkler als im Original.
+> **Früher Prototyp.** Nur Teile wurden von einem Menschen ausprobiert, und viele Werte sind noch Vermutungen. Das originale Hauptmenü funktioniert bis zu einem Gefecht gegen Bots; Höchstgeschwindigkeit und Gänge der Panzer sowie das Laufen des Soldaten sind an einer Aufnahme des Originals kalibriert, Autos noch nicht. Der Mehrspielermodus steht erst am Anfang (das Originalspiel auf unserem Server, von einer Person auf Berlin, El Alamein und Midway ausprobiert), Bots bleiben stellenweise noch stecken, und Berlins Straßen sind immer noch dunkler als im Original.
 
 > [!IMPORTANT]
 > **Es sind keine Spielinhalte enthalten — bring deine eigenen Daten mit.** Dieses Repository enthält nur Quellcode: keine ausführbaren Dateien, Archive, Karten, Modelle, Texturen oder Sounds. Die Engine liest sie aus einer Kopie von Battlefield 1942, die **du rechtmäßig besitzt**, hier als `<BF1942_DIR>` bezeichnet.
@@ -56,7 +60,7 @@
 
 **Windows:** Lade das Zip unter [Releases](https://github.com/OpenGamePlus/OpenBF1942-Plus/releases) herunter, entpacke es und starte `play.bat`; beim ersten Mal fragt es nach deinem Battlefield-1942-Ordner, dem mit `Mods/`. Es öffnet das originale Hauptmenü: SINGLEPLAY → INSTANT BATTLE → eine Karte → START. Die `README.txt` im Zip zeigt, wie man eine Karte direkt startet. Probleme: [Öffne ein Issue](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose) mit der `play.log`, die es schreibt.
 
-**Das Originalspiel auf unserem Server** (neu in v0.3.0, Tester gesucht): Starte `server.bat` aus dem Zip und dann in einer Eingabeaufforderung in deinem Battlefield-1942-Ordner `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (von einem anderen PC aus die Adresse des Server-PCs). Nur zu Hause oder mit Leuten verwenden, denen du vertraust, nicht als öffentlichen Server. Flugzeuge, Schiffe, andere Karten als Berlin und mehrere Spieler gleichzeitig sind noch nicht ausprobiert: [Sag uns, wie es läuft](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), mit der `server.log`, die es schreibt.
+**Das Originalspiel auf unserem Server** (Tester gesucht): Starte `server.bat` aus dem Zip und dann in einer Eingabeaufforderung in deinem Battlefield-1942-Ordner `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (von einem anderen PC aus die Adresse des Server-PCs). Nur zu Hause oder mit Leuten verwenden, denen du vertraust, nicht als öffentlichen Server. Eine Person hat es auf Berlin, El Alamein und Midway gespielt, mit Flugzeugen und Schiffen; andere Karten und mehrere Spieler gleichzeitig sind noch nicht ausprobiert: [Sag uns, wie es läuft](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), mit der `server.log`, die es schreibt.
 
 **Aus dem Quellcode** (Linux, Windows): Kompiliere die Engine (siehe [Kompilieren](#kompilieren)) und gib ihr diesen Ordner an:
 
@@ -72,7 +76,7 @@ build/obf_sim "<BF1942_DIR>" bf1942 El_Alamein --play 2 --sim 600 # ohne Fenster
 | Steuerung | |
 |---|---|
 | Bewegen, umsehen | WASD, Maus (gefangen; F10 gibt sie frei), Shift geht, Leertaste springt (im Fall: öffnet den Fallschirm) |
-| Waffen | linke Maustaste feuert, rechte Maustaste zoomt, R lädt nach, 1–9 Kit-Waffen, mit Sprengladungen nimmt die rechte Maustaste den Zünder, Feuern sprengt sie; im Fahrzeug wirft die rechte Maustaste (oder Ziffernblock 0) Bomben ab oder feuert das Koaxial-MG |
+| Waffen | linke Maustaste feuert, rechte Maustaste zoomt, R lädt nach, 1–9 Kit-Waffen (oder das Mausrad: Feuern nimmt die in der Leiste hervorgehobene), mit Sprengladungen nimmt die rechte Maustaste den Zünder, Feuern sprengt sie; im Fahrzeug wirft die rechte Maustaste (oder Ziffernblock 0) Bomben ab oder feuert das Koaxial-MG |
 | Haltung, Ansicht | linke Strg-Taste duckt, Z legt hin, C oder V Ego- / Third-Person-Ansicht |
 | Einstieg, Karte | Einstiegspunkt auf der Karte und Klasse wählen (Maus oder 1–5), dann DONE; Enter öffnet diesen Bildschirm jederzeit, M zeigt die große Karte, gedrücktes Tab die Punktetafel |
 | Fahrzeuge | E steigt ein / aus, 1–8 wechseln den Platz, WASD fährt, die Maus richtet Geschütztürme aus |

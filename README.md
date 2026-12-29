@@ -18,19 +18,23 @@
 
 <table>
   <tr>
-    <td><img src="docs/images/first_person.jpg" alt="El Alamein in first person, a teammate ahead"></td>
+    <td><img src="docs/images/first_person.jpg" alt="El Alamein in first person, choosing a weapon in the bar at the bottom"></td>
     <td><img src="docs/images/landing.jpg" alt="Soldiers wading ashore at Omaha Beach, a Sherman on the sand"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/aircraft.jpg" alt="A bot flying a Bf 109 over the Battle of Britain"></td>
+    <td><img src="docs/images/aircraft.jpg" alt="A Spitfire over El Alamein with its landing gear up"></td>
     <td><img src="docs/images/tanks.jpg" alt="Shermans and a jeep at El Alamein, aircraft overhead"></td>
   </tr>
   <tr>
     <td><img src="docs/images/stalingrad.jpg" alt="A T-34 crewed by bots at Stalingrad"></td>
     <td><img src="docs/images/menu.jpg" alt="The original instant battle menu, drawn by our engine"></td>
   </tr>
+  <tr>
+    <td><img src="docs/images/spawn.jpg" alt="The original's spawn screen: kits, large map and spawn points"></td>
+    <td><img src="docs/images/scoreboard.jpg" alt="The original's scoreboard in Berlin"></td>
+  </tr>
 </table>
-<p align="center"><sub>El Alamein, Omaha Beach, the Battle of Britain, Stalingrad and the original's menu, drawn by OpenBF1942-Plus from the retail game files. Vehicles and teammates are driven by its bots.</sub></p>
+<p align="center"><sub>El Alamein, Omaha Beach, Stalingrad and the original's menu, drawn by OpenBF1942-Plus from the retail game files. Vehicles and teammates are driven by its bots.</sub></p>
 
 ## What works today
 
@@ -47,7 +51,7 @@
 - **Network research**: two sessions between an original client and server recorded; transport, server query, master server, 51 game events and every recorded object update decoded ([network.md](docs/formats/network.md)); our own server, `obf_server`, runs a level with its bots and several people can join it from the game's window (`--connect`) over the original's protocol (an original client joins it and plays on Berlin; early, with known gaps).
 
 > [!NOTE]
-> **Early prototype.** Only parts have been tried by a person and many values are still guesses. The original main menu works up to a skirmish against bots; top speeds and gears of tanks and the soldier's run are calibrated on a recording of the original, cars are not yet. Multiplayer is only beginning (the original game on our server, tried by one person on Berlin), bots still get stuck in places, and Berlin's streets are still darker than in the original.
+> **Early prototype.** Only parts have been tried by a person and many values are still guesses. The original main menu works up to a skirmish against bots; top speeds and gears of tanks and the soldier's run are calibrated on a recording of the original, cars are not yet. Multiplayer is only beginning (the original game on our server, tried by one person on Berlin, El Alamein and Midway), bots still get stuck in places, and Berlin's streets are still darker than in the original.
 
 > [!IMPORTANT]
 > **No game content is included — bring your own data.** This repository is source code only: no executables, archives, maps, models, textures or sounds. The engine reads them from a copy of Battlefield 1942 that **you legally own**, referred to here as `<BF1942_DIR>`.
@@ -56,7 +60,7 @@
 
 **Windows:** download the zip from [Releases](https://github.com/OpenGamePlus/OpenBF1942-Plus/releases), unzip it and run `play.bat`; the first time it asks for your Battlefield 1942 folder, the one with `Mods/`. It opens the original main menu: SINGLEPLAY → INSTANT BATTLE → a level → START. The zip's `README.txt` shows how to start a level directly. Problems: [open an issue](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose) with the `play.log` it writes.
 
-**The original game on our server** (new in v0.3.0, testers wanted): run `server.bat` from the zip, then, in a command prompt in your Battlefield 1942 folder, `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (from another PC, the server PC's address). Use it at home or with people you trust, not as a public server. Aircraft, ships, levels other than Berlin and several players at once have not been tried: [tell us how it goes](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), with the `server.log` it writes.
+**The original game on our server** (testers wanted): run `server.bat` from the zip, then, in a command prompt in your Battlefield 1942 folder, `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (from another PC, the server PC's address). Use it at home or with people you trust, not as a public server. One person has played it on Berlin, El Alamein and Midway, with aircraft and ships; other levels and several players at once have not been tried: [tell us how it goes](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), with the `server.log` it writes.
 
 **From source** (Linux, Windows): build the engine (see [Building](#building)) and point it at that folder:
 
@@ -72,7 +76,7 @@ build/obf_sim "<BF1942_DIR>" bf1942 El_Alamein --play 2 --sim 600 # headless: 10
 | Controls | |
 |---|---|
 | Move, look | WASD, mouse (captured; F10 frees it), shift walks, space jumps (falling: opens the parachute) |
-| Weapons | left mouse fires, right mouse zooms, R reloads, 1–9 kit weapons, with explosive packs the right mouse button takes the detonator, fire sets them off; in a vehicle the right mouse button (or keypad 0) drops bombs or fires the coaxial gun |
+| Weapons | left mouse fires, right mouse zooms, R reloads, 1–9 kit weapons (or the wheel: fire takes the one lit in the bar), with explosive packs the right mouse button takes the detonator, fire sets them off; in a vehicle the right mouse button (or keypad 0) drops bombs or fires the coaxial gun |
 | Posture, view | left ctrl crouches, Z lies down, C or V first / third person |
 | Spawning, map | choose a spawn point on the map and a kit (mouse or 1–5), then DONE; Enter opens that screen at any time, M shows the large map, Tab held the scoreboard |
 | Vehicles | E gets in / out, 1–8 change seat, WASD drives, mouse aims turrets |

@@ -31,7 +31,7 @@ Playing
    (without the _000 / _003 patch suffix).
    obf_mapview.exe with no arguments lists every option.
 
-Joining our server with the original game (new, please test)
+Joining our server with the original game (please test)
    1. Close any original Battlefield 1942 server on this PC.
    2. Run server.bat (Berlin with bots) or, from a command prompt here,
       server.bat El_Alamein. Allow it through Windows Firewall when asked.
@@ -40,8 +40,8 @@ Joining our server with the original game (new, please test)
         BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0
 
       From another PC, put the server PC's address instead of 127.0.0.1.
-   It does not show in the game's server list. Played by a person on Berlin
-   only: on foot, tanks, machine guns, several rounds. Aircraft, ships, other
+   It does not show in the game's server list. Played by one person, on
+   Berlin, El Alamein and Midway: on foot, tanks, aircraft, ships. Other
    levels and several people at once are what we most need tried.
    It is a test server: use it at home or with people you trust, not as a
    public server on the internet.
@@ -54,7 +54,8 @@ Playing together with our own window
 
 Controls (your game profile's keys are used when it has them)
   WASD move, mouse look and aim, left mouse fire, right mouse zoom,
-  R reload, 1-9 weapons, G detonate explosive packs, shift walk,
+  R reload, 1-9 weapons, or the wheel and left mouse to take the one lit in the bar,
+  explosive packs: right mouse takes the detonator, left sets them off, shift walk,
   M large map, Tab (held) the scoreboard, Enter the screen to choose where to appear and the kit
   (mouse or 1-5, then DONE), E get in / out of a vehicle, 1-8 change seat, left ctrl crouch, Z prone,
   space jump (falling: parachute), C or V first / third person, F1-F7 radio,

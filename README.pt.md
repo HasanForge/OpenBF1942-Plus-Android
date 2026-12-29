@@ -18,19 +18,23 @@
 
 <table>
   <tr>
-    <td><img src="docs/images/first_person.jpg" alt="El Alamein em primeira pessoa, com um companheiro à frente"></td>
+    <td><img src="docs/images/first_person.jpg" alt="El Alamein em primeira pessoa, escolhendo uma arma na barra de baixo"></td>
     <td><img src="docs/images/landing.jpg" alt="Soldados saindo da água em Omaha Beach, com um Sherman na areia"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/aircraft.jpg" alt="Um bot pilotando um Bf 109 na Batalha da Grã-Bretanha"></td>
+    <td><img src="docs/images/aircraft.jpg" alt="Um Spitfire sobre El Alamein com o trem de pouso recolhido"></td>
     <td><img src="docs/images/tanks.jpg" alt="Tanques Sherman e um jipe em El Alamein, com aviões no céu"></td>
   </tr>
   <tr>
     <td><img src="docs/images/stalingrad.jpg" alt="Um T-34 tripulado por bots em Stalingrado"></td>
     <td><img src="docs/images/menu.jpg" alt="O menu original de batalha instantânea, desenhado pelo nosso motor"></td>
   </tr>
+  <tr>
+    <td><img src="docs/images/spawn.jpg" alt="A tela de spawn original: kits, mapa grande e pontos de spawn"></td>
+    <td><img src="docs/images/scoreboard.jpg" alt="O placar original em Berlim"></td>
+  </tr>
 </table>
-<p align="center"><sub>El Alamein, Omaha Beach, a Batalha da Grã-Bretanha, Stalingrado e o menu original, desenhados pelo OpenBF1942-Plus a partir dos arquivos do jogo original. Os veículos e os companheiros são conduzidos pelos bots.</sub></p>
+<p align="center"><sub>El Alamein, Omaha Beach, Stalingrado e o menu original, desenhados pelo OpenBF1942-Plus a partir dos arquivos do jogo original. Os veículos e os companheiros são conduzidos pelos bots.</sub></p>
 
 ## O que funciona hoje
 
@@ -47,7 +51,7 @@
 - **Pesquisa de rede**: duas sessões entre cliente e servidor originais gravadas; transporte, consulta do servidor, servidor mestre, 51 eventos de jogo e todas as atualizações de objetos gravadas decodificados ([network.md](docs/formats/network.md)); o nosso próprio servidor, `obf_server`, executa um nível com os seus bots e várias pessoas podem juntar-se a partir da janela do jogo (`--connect`) pelo protocolo do original (um cliente original entra e joga em Berlin; inicial, com lacunas conhecidas).
 
 > [!NOTE]
-> **Protótipo inicial.** Só partes foram testadas por uma pessoa e muitos valores ainda são suposições. O menu principal original funciona até uma escaramuça contra bots; a velocidade máxima e as marchas dos tanques e a corrida do soldado estão calibradas com uma gravação do original, os carros ainda não. O multijogador está só a começar (o jogo original no nosso servidor, testado por uma pessoa em Berlin), os bots ainda ficam presos em alguns lugares, e as ruas de Berlim continuam mais escuras que no original.
+> **Protótipo inicial.** Só partes foram testadas por uma pessoa e muitos valores ainda são suposições. O menu principal original funciona até uma escaramuça contra bots; a velocidade máxima e as marchas dos tanques e a corrida do soldado estão calibradas com uma gravação do original, os carros ainda não. O multijogador está só a começar (o jogo original no nosso servidor, testado por uma pessoa em Berlin, El Alamein e Midway), os bots ainda ficam presos em alguns lugares, e as ruas de Berlim continuam mais escuras que no original.
 
 > [!IMPORTANT]
 > **Nenhum conteúdo do jogo está incluído: traga seus próprios dados.** Este repositório é só código-fonte: sem executáveis, arquivos compactados, mapas, modelos, texturas ou sons. O motor os lê de uma cópia do Battlefield 1942 que **você possui legalmente**, chamada aqui de `<BF1942_DIR>`.
@@ -56,7 +60,7 @@
 
 **Windows:** baixe o zip em [Releases](https://github.com/OpenGamePlus/OpenBF1942-Plus/releases), descompacte-o e execute `play.bat`; na primeira vez ele pede a sua pasta do Battlefield 1942, a que contém `Mods/`. Ele abre o menu principal original: SINGLEPLAY → INSTANT BATTLE → um mapa → START. O `README.txt` do zip mostra como começar direto em um mapa. Problemas: [abra uma issue](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose) com o `play.log` que ele grava.
 
-**O jogo original no nosso servidor** (novo na v0.3.0, procuram-se testadores): execute o `server.bat` do zip e depois, em um prompt de comando na sua pasta do Battlefield 1942, `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (de outro PC, o endereço do PC servidor). Use-o em casa ou com pessoas de confiança, não como servidor público. Aviões, navios, outros mapas além de Berlin e vários jogadores ao mesmo tempo ainda não foram testados: [conte como foi](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), com o `server.log` que ele grava.
+**O jogo original no nosso servidor** (procuram-se testadores): execute o `server.bat` do zip e depois, em um prompt de comando na sua pasta do Battlefield 1942, `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (de outro PC, o endereço do PC servidor). Use-o em casa ou com pessoas de confiança, não como servidor público. Uma pessoa jogou em Berlin, El Alamein e Midway, com aviões e navios; outros mapas e vários jogadores ao mesmo tempo ainda não foram testados: [conte como foi](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), com o `server.log` que ele grava.
 
 **A partir do código** (Linux, Windows): compile o motor (veja [Compilação](#compilação)) e aponte-o para essa pasta:
 
@@ -72,7 +76,7 @@ build/obf_sim "<BF1942_DIR>" bf1942 El_Alamein --play 2 --sim 600 # sem janela: 
 | Controles | |
 |---|---|
 | Mover, olhar | WASD, mouse (capturado; F10 libera), shift anda, espaço pula (caindo: abre o paraquedas) |
-| Armas | botão esquerdo atira, botão direito dá zoom, R recarrega, 1–9 armas do kit, com as cargas explosivas o botão direito pega o detonador e atirar as detona; em um veículo o botão direito (ou o 0 do teclado numérico) solta bombas ou dispara a metralhadora coaxial |
+| Armas | botão esquerdo atira, botão direito dá zoom, R recarrega, 1–9 armas do kit (ou a roda: atirar pega a destacada na barra), com as cargas explosivas o botão direito pega o detonador e atirar as detona; em um veículo o botão direito (ou o 0 do teclado numérico) solta bombas ou dispara a metralhadora coaxial |
 | Postura, visão | ctrl esquerdo agacha, Z deita, C ou V primeira / terceira pessoa |
 | Surgimento, mapa | escolha um ponto de surgimento no mapa e uma classe (mouse ou 1–5), depois DONE; Enter abre essa tela a qualquer momento, M mostra o mapa grande, Tab pressionado o placar |
 | Veículos | E entra / sai, 1–8 troca de assento, WASD dirige, o mouse mira as torres |
