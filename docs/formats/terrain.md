@@ -40,10 +40,11 @@ Check: 57–90 % of placed objects per map sit within 0.5 m of the nearest sampl
 | Setting | Use in the viewer | Verified |
 |---|---|---|
 | `GeometryTemplate.create StandardMesh SkyBox` + `file` | sky box `.sm` (±2000 m, 6 faces), centred on the camera, no depth write | visually |
-| `Sky.setRotAngle` | sky box yaw in degrees | no |
-| `sky.sunLightDirectionVec` | direction towards the sun for mesh lighting | no |
-| `renderer.globalAmbientColor` + `renderer.ambientColor`, `renderer.diffuseColor` | mesh light = 2 × (ambient + diffuse · N·L), capped; a colour written as one value (`0.08`, 9 levels across the three mods, Battle_of_Britain among them) is grey | no (×2 assumed); one value read as grey (as r/0/0 it lit every shadow red) |
-| `renderer.fogColorVec`, `Game.setViewDistance` | linear fog from half the view distance to the view distance | end only |
+| `Sky.setRotAngle` | sky box yaw in degrees | Kursk: the painted sun where original captures show it |
+| `sky.sunLightDirectionVec` | direction towards the sun for mesh lighting (the original lights along its negative) | yes: the shadows baked into the colour tiles fall away from it (Kursk 317° against 314°, El Alamein 120° / 122°, Kharkov 34° / 31°, Market Garden 338° / 333°; Berlin, Gazala unclear) |
+| `renderer.globalAmbientColor` + `renderer.ambientColor`, `renderer.diffuseColor` | mesh light = 2 × min(ambient + diffuse · N·L, 1), with the stored normals; a colour written as one value (`0.08`, 9 levels across the three mods, Battle_of_Britain among them) is grey | ×2 read in the Mac client (`StandardMeshShader::beginPass`, `D3DTOP_MODULATE2X`); one value read as grey (as r/0/0 it lit every shadow red) |
+| `renderer.fogColorVec`, `Game.setViewDistance`, `renderer.fogStart` / `fogEnd` | linear fog by distance. In the script's order: a view distance *v* sets it from v/4 − 50 to v − 50 (from v/4 to v up to 200 m); a later `fogStart` counts if below the view distance and the end, a later `fogEnd` if below the view distance. Given before `setViewDistance` they are lost (Coral Sea, Omaha Beach, Caen and six expansion levels). The sky is drawn without fog | read in the Mac client (`RenderSetup::setViewDistance`, `setFogStart`, `setFogEnd`, `renderWorld`); Kursk's haze and sky compared with original captures |
+| `GeometryTemplate.detailTexName` | terrain colour = tile + detail − 0.5 per channel (`D3DTOP_ADDSIGNED`), mip bias −1.5, at every distance; one repeat per 4 m | the sum read in the Mac client (`PatchTerrain::draw`), Kursk's ground within 10 % of original captures; the repeat matched by eye (`detailTexScale`, default 0.5, unit unknown) |
 
 Values seen: view distance 500 m (Wake, El Alamein), 200 m (Bulge), 100 m (Berlin). Lens flares, clouds (`Sky.addCloud`) and `renderer.specularColor` are not used yet.
 
@@ -51,7 +52,7 @@ Values seen: view distance 500 m (Wake, El Alamein), 200 m (Bulge), 100 m (Berli
 
 - One TGA per placed static mesh: `<geometry file>_<x>-<y>-<z>.tga`, position of the placed instance **truncated** to integers (all 67 files on Wake match; none needs rounding). Children of a bundle use the root instance's position. `_m1`/`_m2` variants belong to the detail levels.
 - TGA type 1: 8-bit indices with an embedded 24-bit palette, 128² or 256².
-- Sampled with the mesh's second UV set (`.sm` stride 40). Lightmaps average 0.13–0.21 in brightness (Wake, El Alamein, Berlin, Bocage), so the viewer multiplies the texture by 2 × lightmap (Direct3D `MODULATE2X`, the usual lightmap blend of the era) instead of the sun term. Unverified.
+- Sampled with the mesh's second UV set (`.sm` stride 40). Lightmaps average 0.13–0.21 in brightness (Wake, El Alamein, Berlin, Bocage), and the texture is multiplied by 2 × lightmap instead of the sun term (`D3DTOP_MODULATE2X`, Mac client `StandardMeshShader::beginPass`).
 - `palette.pal` next to them (RIFF `PAL `) is not needed for decoding; its role is unknown.
 
 ## Material map (`Materialmap.raw`)

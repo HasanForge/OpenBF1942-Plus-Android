@@ -331,6 +331,8 @@ int main() {
         Con::Scope s3{{"v_arg1", "Tiger"}};
         c.execute("var v_name\necho v_arg1 -> v_name\nObject.create v_name\nTextureManager.alternativePath t/p\n", s3);
         assert(c.instances.back().name == "Tiger" && c.settings["texturemanager"][0].second[0] == "t/p");
+        c.execute("renderer.fogStart 10\nGame.setViewDistance 300\nrenderer.fogEnd 200\n", s3);  // the view distance keeps its place among the fog's
+        assert(c.settings["renderer"].size() == 3 && c.settings["renderer"][1].first == "setviewdistance" && c.settings["game"].size() == 1);
     }
 
     std::vector<uint8_t> small_mesh;
@@ -484,6 +486,15 @@ int main() {
             assert(std::fabs(pose(one, {&mv}, -0.5f)[0].m[12] - 1.5f) < 1e-4f);  // x: 3 and 0 halved
             assert(std::fabs(pose(one, {&mv}, -1.0f)[0].m[12] - 3.0f) < 1e-4f && std::fabs(pose(one, {&mv}, 2.0f)[0].m[12] - 2.0f) < 1e-4f);
         }
+        {  // a turn stored with its sign flipped halfway: halfway between the two is still that turn, not none
+            Animation fl;
+            fl.bones = {"Root"}, fl.frames = 2;
+            fl.channels.assign(7, std::vector<float>(2, 0));
+            fl.channels[1] = {0.6f, -0.6f}, fl.channels[3] = {0.8f, -0.8f};
+            const Mat4 a = pose(one, {&fl}, 0.0f)[0], b = pose(one, {&fl}, 0.5f)[0];
+            for (int k = 0; k < 16; ++k) assert(std::fabs(a.m[k] - b.m[k]) < 1e-4f);
+        }
+        assert(parse_terrain_con("GeometryTemplate.worldSize 1\nGeometryTemplate.yScale 1\nGeometryTemplate.file h\nGeometryTemplate.texBaseName \"a\\Tx\"\n").tex_base == "a\\Tx");
         assert(throws([] { parse_terrain_con("GeometryTemplate.worldSize nan\nGeometryTemplate.yScale 1\nGeometryTemplate.file h\n"); }));
     }
 

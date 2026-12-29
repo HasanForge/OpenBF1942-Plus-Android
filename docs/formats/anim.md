@@ -49,7 +49,7 @@ Bones not driven by any active animation keep the skeleton's local matrix. Soldi
 
 `animations/animationstates.con` (and the files it runs) define `AnimationStateMachine.createState <name>` followed by `addAnimation <baf> <speed> <flags>`, transitions and idles. Templates select states with `setAnimationState [index] <state>`: flags use `FlagBlow`; soldiers use index 0 (lower body, `Lb_Stand`) and 1 (upper body, `Ub_StandAim`, completed with the weapon name, e.g. `Ub_StandAimThompson`).
 
-The viewer plays the first animation of each state, looping at 25 frames per second × speed — the frame rate is a guess. A negative speed plays backwards (`Lb_RunBackward` -1.6, `Lb_ClimbLadder1B` -5.6). The legs run at their own state's speed (before 2026-11-14 at the item's first state's, so `Lb_RunBackward` ran forwards). Transitions, idles and weapon selection are not implemented.
+The viewer plays the first animation of each state, looping. A state's speed is cycles of its animation per second, however many frames that has (Mac client `AnimationStateMachineInstance::updateState`, `BoneAnimation::applyOnSkeleton`; the data agree: one state's reloads of 35 and 181 frames share a speed, and the Thompson's firing arms run at 10, its rounds per second). Between frames rotations take the short way: 81 first-person animations store a turn as q and then −q. All parts of a soldier share one phase: with their own, the hands slid along the gun, which they grip to the millimetre in the data. A negative speed plays backwards (`Lb_RunBackward` -1.6, `Lb_ClimbLadder1B` -5.6). The legs run at their own state's speed (before 2026-11-14 at the item's first state's, so `Lb_RunBackward` ran forwards). Transitions, idles and weapon selection are not implemented.
 
 ## Soldier root
 
@@ -80,7 +80,7 @@ Per weapon, from the Thompson states through `copyState2`:
 | `Ub_StandReload<w>` / `Ub_LieReload<w>` | once (`c_AsmPlayOnce`) | from the start of a reload |
 | `WeaponFire<w>`, `WeaponReload<w>` | on the weapon's own skeleton (bolt, magazine) | the same moments |
 
-Reloads (the arms and the weapon's own animation) are stretched to the weapon's `reloadTime`. The 3p reload animations (35–37 frames at speed 0.4) match it at 25 fps, but the 1p ones have 99–231 frames: at a fixed rate they were cut off halfway through the new magazine, as the maintainer saw. The upper body runs at its own speed and start time while the legs keep theirs; `pose()` takes one frame per animation. The state machine's own transitions (`addTransitionOne c_PIFire …`) are not interpreted.
+Reloads (the arms and the weapon's own animation) are stretched to the weapon's `reloadTime`. (Our choice: the state's own speed, 0.4, gives 2.5 s.) The upper body runs at its own speed and start time while the legs keep theirs; `pose()` takes one frame per animation. The state machine's own transitions (`addTransitionOne c_PIFire …`) are not interpreted.
 
 ## Movement states
 

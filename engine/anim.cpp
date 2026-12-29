@@ -176,7 +176,9 @@ std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& a
             for (size_t i = 0; i < s.size(); ++i) {
                 if (s[i].name != a->bones[b]) continue;
                 float v[7];
-                for (int c = 0; c < 7; ++c) v[c] = a->channel(b, c)[f0] * (1 - t) + a->channel(b, c)[f1] * t;
+                float dot = 0;  // q and -q are one turn: go the short way (81 first-person animations flip signs), as the original does
+                for (int c = 0; c < 4; ++c) dot += a->channel(b, c)[f0] * a->channel(b, c)[f1];
+                for (int c = 0; c < 7; ++c) v[c] = a->channel(b, c)[f0] * (1 - t) + a->channel(b, c)[f1] * (c < 4 && dot < 0 ? -t : t);
                 float ql = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);  // nlerp
                 if (ql > 0) v[0] /= ql, v[1] /= ql, v[2] /= ql, v[3] /= ql;
                 local[i] = quat_local(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);

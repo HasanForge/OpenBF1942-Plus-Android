@@ -20,6 +20,7 @@ TerrainInfo parse_terrain_con(const std::string& text) {
         std::string cmd, arg;
         if (!(ls >> cmd >> arg)) continue;
         cmd = Vfs::key(cmd);
+        arg.erase(std::remove(arg.begin(), arg.end(), '"'), arg.end());  // Battle of the Bulge quotes its texture paths
         // atof: retail values carry junk such as "1315.69`"; the original engine ignores it too.
         if (cmd == "geometrytemplate.worldsize") t.world_size = static_cast<float>(std::atof(arg.c_str()));
         else if (cmd == "geometrytemplate.yscale") t.y_scale = static_cast<float>(std::atof(arg.c_str()));

@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Light, fog and ground as the original draws them, hands on the gun
+
+- From three captures of Kursk by the maintainer and the Mac client's code: the terrain detail is added, not multiplied; the sky has no fog; the fog's default range and the order of its settings; the sun was half a turn round, which made up for normals the shader flipped ([terrain.md](../formats/terrain.md#sky-sun-fog-light-initcon-initskyandsuncon)). Battle of the Bulge has its ground: its texture path is quoted.
+- First-person hands no longer slide along the gun: every body part ran at its own phase. Animation speeds are cycles per second ([anim.md](../formats/anim.md#animation-states)); soldiers ran at nearly twice the original's pace.
+- Open: blending between states, lens flares, moving shadows.
+
 ## 2026-12-29 — Wrench, repair points and mines taken up
 
 - The engineer's wrench repairs vehicles and, crouched, takes up mines; repair points repair the vehicles they list; packs drain and recover as in the original ([weapons.md](../formats/weapons.md)). Only an object's first depot was read, at the object's centre: ammo boxes now also rearm vehicles, docks work along their length, half-tracks and ships supply those beside them.

@@ -57,7 +57,6 @@ in vec2 tuv;
 in vec2 luv;
 uniform sampler2D lmap;
 uniform sampler2D detail;     // terrain detail texture (detailTexName), tiled
-uniform vec3 detail_gain;     // 1 / its mean colour: neutral on average
 uniform float detail_scale;   // repeats per metre; 0: none
 uniform int has_lm;
 uniform float lm_scale;
@@ -72,7 +71,6 @@ uniform vec3 ambient;
 uniform vec3 diffuse;
 uniform vec3 fog_color;
 uniform vec2 fog_range;  // start, end (metres)
-uniform float sky_fog;   // how far the sky is washed towards the fog colour
 uniform vec3 cam_pos;
 out vec4 color;
 vec4 fogged(vec4 c) {
@@ -80,7 +78,7 @@ vec4 fogged(vec4 c) {
     return vec4(mix(c.rgb, fog_color, f), c.a);
 }
 void main() {
-    if (mode == 4) { color = vec4(mix(texture(tex, tuv).rgb, fog_color, sky_fog), 1.0); return; }
+    if (mode == 4) { color = vec4(texture(tex, tuv).rgb, 1.0); return; }  // drawn before the fog is set (RenderSetup::renderWorld)
     if (mode == 5) { color = vec4(1.0, 0.15, 0.1, 1.0); return; }
     if (mode == 6) { color = fogged(texture(tex, tuv) * tint); return; }  // unlit
     if (mode == 1) { color = fogged(vec4(0.12, 0.30, 0.45, 0.75)); return; }
@@ -105,18 +103,15 @@ void main() {
     // Skinned meshes: normals recomputed each frame from the posed triangles (smooth over welded seams).
     // Terrain colour tiles have lighting and shadows baked in: drawn unlit.
     if (mode == 0) {
-        // Detail texture multiplied in near the camera, normalised to its mean; fades out by 200 m (guessed).
-        if (detail_scale > 0.0) {
-            float fade = 1.0 - smoothstep(60.0, 200.0, distance(wpos, cam_pos));
-            base.rgb *= mix(vec3(1.0), texture(detail, wpos.xz * detail_scale).rgb * detail_gain, fade);
-        }
+        // The original's texture stage (PatchTerrain::draw): D3DTOP_ADDSIGNED, mip bias -1.5, at every distance.
+        if (detail_scale > 0.0) base.rgb = clamp(base.rgb + texture(detail, wpos.xz * detail_scale, -1.5).rgb - 0.5, 0.0, 1.0);
         color = fogged(vec4(base.rgb, 1.0));
         return;
     }
     vec3 n = normalize(wnrm);  // skinned meshes: smooth normals recomputed on the CPU from the posed mesh
-    if (mode != 3 && !gl_FrontFacing) n = -n;  // two-sided: game winding is mirrored by the view
-    // shortcut: ambient + diffuse from Init.con, doubled (assumed D3D modulate2x); no lightmaps.
-    vec3 light = min(2.0 * (ambient + diffuse * max(dot(n, sun_dir), 0.0)), vec3(1.5));
+    // The original's texture stages (StandardMeshShader::beginPass): D3DTOP_MODULATE2X with the vertex light, which
+    // stops at 1, or with the object lightmap.
+    vec3 light = 2.0 * min(ambient + diffuse * max(dot(n, sun_dir), 0.0), vec3(1.0));
     if (has_lm == 1) light = texture(lmap, luv).rgb * lm_scale;  // baked object lighting replaces the sun term
     color = fogged(vec4(base.rgb * light, 1.0));
 })";
@@ -592,17 +587,10 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     glActiveTexture(GL_TEXTURE0);
     std::printf("colour tiles: %dx%d\n", ntiles, ntiles);
     // Detail texture (Berlin: grey gravel, 512 x 512 DXT5), on unit 3.
-    float detail_gain[3] = {1, 1, 1}, detail_scale = 0;
+    float detail_scale = 0;
     if (!info.detail.empty() && vfs.has(Vfs::key(info.detail) + ".dds")) {
         try {
             Image d = dds_decode(vfs.read(Vfs::key(info.detail) + ".dds"));
-            double sum[3] = {};
-            for (size_t i = 0; i + 3 < d.rgba.size(); i += 4)
-                for (int k = 0; k < 3; ++k) sum[k] += d.rgba[i + static_cast<size_t>(k)];
-            // One gain for all channels (mean brightness to 1): the detail keeps its tint. Per-channel gains erased the
-            // desert detail's warm cast (142/134/118) and left the sand paler than the original's.
-            double luma = (sum[0] + sum[1] + sum[2]) / 3.0;
-            for (int k = 0; k < 3; ++k) detail_gain[k] = static_cast<float>(255.0 * static_cast<double>(d.w) * d.h / std::max(luma, 1.0));
             GLuint dt;
             glGenTextures(1, &dt);
             glActiveTexture(GL_TEXTURE3);
@@ -647,14 +635,18 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     auto dif = vec3_or(setting("renderer", "diffusecolor"), 0.4f, 0.4f, 0.4f);
     auto fog = vec3_or(setting("renderer", "fogcolorvec"), 0.62f, 0.72f, 0.82f);
     std::copy(fog.begin(), fog.end(), fogc);
-    std::string vd = setting("game", "setviewdistance");
-    float view_dist = vd.empty() ? 1500.0f : static_cast<float>(std::atof(vd.c_str()));
-    // renderer.fogStart / fogEnd when the level sets them (Berlin: 0 and 100 m, a sepia haze from the camera on);
-    // otherwise half the view distance to the view distance (a guess).
-    std::string fs = setting("renderer", "fogstart"), fe = setting("renderer", "fogend");
-    float fog_start = fs.empty() ? view_dist * 0.5f : static_cast<float>(std::atof(fs.c_str()));
-    float fog_end = fe.empty() ? view_dist : static_cast<float>(std::atof(fe.c_str()));
-    if (!std::isfinite(fog_start) || !std::isfinite(fog_end) || fog_end <= fog_start) fog_start = view_dist * 0.5f, fog_end = view_dist;
+    // RenderSetup::setViewDistance / setFogStart / setFogEnd, in the script's order: a view distance sets both ends again
+    // (Coral Sea, Omaha and others give their fog first, in vain); until one is set, 500 m with fog from 75 m.
+    float view_dist = 500, fog_start = 75, fog_end = 500;
+    for (auto& [k, a] : con.settings["renderer"]) {
+        const float v = a.empty() ? NAN : static_cast<float>(std::atof(a[0].c_str()));
+        if (!std::isfinite(v)) continue;
+        if (k == "setviewdistance") {
+            const float cut = v * 0.25f > 50 ? 50.0f : 0.0f;
+            view_dist = v, fog_start = v * 0.25f - cut, fog_end = v - cut;
+        } else if (k == "fogstart" && v < view_dist && v < fog_end) fog_start = v;
+        else if (k == "fogend" && v < view_dist) fog_end = v;
+    }
     sky_rot = setting("sky", "setrotangle");
     std::string sky_file;
     if (con.templates.count("geometrytemplate") && con.templates["geometrytemplate"].count("skybox"))
@@ -737,7 +729,7 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
             }
             // Biped rigs (soldiers): 3ds Max space turned Y-up facing +z by pose() (docs/formats/anim.md).
             a.biped = !sk->empty() && (*sk)[0].name == "Bip01";
-            a.phase = static_cast<float>(i % 17);  // shortcut: stands in for setUserRandomStartTime
+            a.phase = static_cast<float>(i % 17) / 17;  // shortcut: stands in for setUserRandomStartTime
             item_mesh[i] = a.gpu.get();
             a.anims0 = a.anims;
             anim_of_item[i] = static_cast<int>(animated.size());
@@ -780,27 +772,20 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     glUniform1i(glGetUniformLocation(prog, "tiles"), 1);
     glUniform1i(glGetUniformLocation(prog, "lmap"), 2);
     glUniform1i(glGetUniformLocation(prog, "detail"), 3);
-    glUniform3fv(glGetUniformLocation(prog, "detail_gain"), 1, detail_gain);
     glUniform1f(glGetUniformLocation(prog, "detail_scale"), detail_scale);
-    // shortcut: lightmaps average 0.13-0.21 (Wake, El Alamein, Berlin, Bocage), so x2 (D3D MODULATE2X,
-    // the usual lightmap blend of the era) is assumed; x1 leaves buildings at ~20% brightness. Unverified.
     glUniform1f(glGetUniformLocation(prog, "lm_scale"), 2.0f);
     u_scroll = glGetUniformLocation(prog, "scroll"), u_sprite = glGetUniformLocation(prog, "sprite"), u_has_lm = glGetUniformLocation(prog, "has_lm");
     u_vp = glGetUniformLocation(prog, "vp"), u_model = glGetUniformLocation(prog, "model"), u_mode = glGetUniformLocation(prog, "mode"),
     u_right = glGetUniformLocation(prog, "cam_right"), u_cam = glGetUniformLocation(prog, "cam_pos");
     {
         float l = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
-        // sky.sunLightDirectionVec with x and z negated: lit this way, El Alamein's tanks come within ~15 % of the
-        // original client's screenshot (as read, half as bright: their sunny side was in shade), and the sun stands
-        // opposite the shadows baked into the colour tiles.
-        glUniform3f(glGetUniformLocation(prog, "sun_dir"), -sun[0] / l, sun[1] / l, -sun[2] / l);
+        // sky.sunLightDirectionVec points at the sun (RenderSetup::renderWorld lights along its negative); the shadows
+        // baked into the colour tiles fall away from it.
+        glUniform3f(glGetUniformLocation(prog, "sun_dir"), sun[0] / l, sun[1] / l, sun[2] / l);
         glUniform3f(glGetUniformLocation(prog, "ambient"), amb[0] + amb2[0], amb[1] + amb2[1], amb[2] + amb2[2]);
         glUniform3f(glGetUniformLocation(prog, "diffuse"), dif[0], dif[1], dif[2]);
         glUniform3f(glGetUniformLocation(prog, "fog_color"), fogc[0], fogc[1], fogc[2]);
         glUniform2f(glGetUniformLocation(prog, "fog_range"), fog_start, fog_end);
-        // shortcut: the sky fogged as geometry 250 m away. Matches both original-client references: Berlin (fog 0-100 m)
-        // a uniform pale sepia sky, El Alamein (fog from 250 m) a clear blue one. The original's rule is unknown.
-        glUniform1f(glGetUniformLocation(prog, "sky_fog"), std::clamp((250.0f - fog_start) / std::max(fog_end - fog_start, 1.0f), 0.0f, 1.0f));
     }
     glEnable(GL_DEPTH_TEST);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -843,6 +828,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
                 if (anim_of_item[i] < 0) continue;
                 Animated& a = animated[static_cast<size_t>(anim_of_item[i])];
                 if (a.anims0.empty()) continue;
+                a.phase = static_cast<float>(sv.first % 17) / 17;  // one for all its parts: apart, the hands slid along the gun
                 a.anims = a.anims0, a.hold = sv.hold, a.upper_speed = 0, a.upper_hold = sv.upper_hold, a.span = sv.span;
                 a.lower_speed = 0, a.lower_hold = sv.lower_hold;
                 float ls = 0;
@@ -853,8 +839,12 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
                 if (auto an = sv.upper.empty() || a.anims.size() < 2 ? nullptr : state_anim(sv.upper, sv.first_person, &us))
                     a.anims[1] = an, a.upper_speed = us;
             }
-        // Skinning on the CPU; 25 frames per second times the state speed.
-        // shortcut: the .baf frame rate is a guess; --shot renders at t = 1 s so captures are repeatable.
+        // Skinning on the CPU. A state's speed is cycles of its animation per second, however many frames that has
+        // (AnimationStateMachineInstance::updateState, BoneAnimation::applyOnSkeleton); once: held on the last frame.
+        const auto at = [](const Animation& an, float cycles, bool once) {
+            const float n = static_cast<float>(an.frames);
+            return once ? std::clamp(cycles, 0.0f, 1.0f) * std::max(n - 1.01f, 0.0f) : (cycles - std::floor(cycles)) * n;
+        };
         std::vector<float> skinned, verts10;
         for (auto& a : animated) {
             if (a.anims.empty()) continue;
@@ -862,25 +852,16 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             if (dx * dx + dz * dz > 300.f * 300.f) continue;
             std::vector<const Animation*> list;
             for (auto& an : a.anims) list.push_back(an.get());
-            float frame = (seconds * 25.0f + a.phase) * a.speed;
-            if (a.hold != -1) {
-                uint32_t frames = UINT32_MAX;
-                for (auto* an : list) frames = std::min(frames, an->frames);
-                frame = std::clamp((seconds - a.hold) * 25.0f * a.speed, 0.0f, static_cast<float>(frames) - 1.01f);
-            }
-            std::vector<float> frames(list.size(), frame);
-            if (list.size() >= 2 && a.hold == -1 && a.upper_speed != 0) {  // the upper body at its own speed / start
-                float s = a.upper_speed;
-                // Reloads fill the weapon's reloadTime: 3p reloads (about 36 frames at speed 0.4) match it at 25 fps,
-                // 1p ones have 4-6 times the frames, so a fixed rate cut them off before the new magazine went in.
-                float last = static_cast<float>(list[1]->frames) - 1.01f;
-                frames[1] = a.upper_hold >= 0 ? (a.span > 0 ? std::clamp((seconds - a.upper_hold) / a.span, 0.0f, 1.0f) * last
-                                                             : std::clamp((seconds - a.upper_hold) * 25.0f * s, 0.0f, last))
-                                              : (seconds * 25.0f + a.phase) * s;
-            }
+            std::vector<float> frames(list.size(), 0.0f);
+            for (size_t k = 0; k < list.size(); ++k)
+                if (list[k]) frames[k] = a.hold != -1 ? at(*list[k], (seconds - a.hold) * a.speed, true) : at(*list[k], seconds * a.speed + a.phase, false);
+            // the upper body at its own speed / start; reloads fill the weapon's reloadTime
+            if (list.size() >= 2 && list[1] && a.hold == -1 && a.upper_speed != 0)
+                frames[1] = a.upper_hold < 0 ? at(*list[1], seconds * a.upper_speed + a.phase, false)
+                                             : at(*list[1], (seconds - a.upper_hold) * (a.span > 0 ? 1 / a.span : a.upper_speed), true);
             if (a.hold == -1 && !list.empty() && list[0] && a.lower_speed != 0)  // the legs at their state's speed
-                frames[0] = a.lower_hold >= 0 ? std::clamp((seconds - a.lower_hold) * 25.0f * std::fabs(a.lower_speed), 0.0f, static_cast<float>(list[0]->frames) - 1.01f)
-                                              : (seconds * 25.0f + a.phase) * a.lower_speed;
+                frames[0] = a.lower_hold < 0 ? at(*list[0], seconds * a.lower_speed + a.phase, false)
+                                             : at(*list[0], (seconds - a.lower_hold) * std::fabs(a.lower_speed), true);
             auto world = pose(*a.skeleton, list, frames, a.biped);
             a.bones = world;
             skin_apply(*a.skin, a.map, a.to_ske, world, a.base, 10, skinned);
@@ -934,9 +915,8 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
                 std::vector<const Animation*> wl;
                 std::vector<float> wf;
                 if (wanim)
-                    wl.push_back(wanim.get()), wf.push_back(sv.weapon_hold < 0 ? seconds * 25.0f * wspeed
-                                                            : sv.span > 0 ? std::clamp((seconds - sv.weapon_hold) / sv.span, 0.0f, 1.0f) * (static_cast<float>(wanim->frames) - 1.01f)
-                                                                          : std::clamp((seconds - sv.weapon_hold) * 25.0f * wspeed, 0.0f, static_cast<float>(wanim->frames) - 1.01f));
+                    wl.push_back(wanim.get()), wf.push_back(sv.weapon_hold < 0 ? at(*wanim, seconds * wspeed, false)
+                                                            : at(*wanim, (seconds - sv.weapon_hold) * (sv.span > 0 ? 1 / sv.span : wspeed), true));
                 std::vector<Mat4> wp = pose(*ws, wl, wf);
                 size_t bi = 1;
                 for (size_t b = 0; b < ws->size(); ++b)

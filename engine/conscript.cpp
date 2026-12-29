@@ -192,6 +192,8 @@ void Con::command(const std::string& name, const std::vector<std::string>& args)
         active_[sub]->props.push_back({method, args});
     } else {
         settings[sub].push_back({method, args});
+        // it sets the fog too: kept among renderer.fogStart / fogEnd as well, whose order with it counts
+        if (sub == "game" && method == "setviewdistance") settings["renderer"].push_back({method, args});
     }
 }
 
