@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Every seat sees its own vehicle
+
+- The maintainer, on a T-34's roof gun, saw no tank and a stray black frame: in first person we hid the whole outside and drew any cockpit inside within 3 m, here the gunner's sight below. Now a seat shows its own cockpit inside, and without one the vehicle's outside, as the original chooses ([vehicles.md](../formats/vehicles.md)). It also gave the landing craft and torpedo boats their helm, carriers their deck and rear gunners their tail; seats of 20 vehicles looked at.
+- Open: no back-face culling, so a rear gunner sees the near side of the fuselage from within.
+
 ## 2026-12-28 — First-person arms placed by the data
 
 - The maintainer saw the left sleeve end in mid-air with the DP: the arms' place was a fit by eye to one capture. They now hang by `center1pHands` plus the weapon's `soldierCameraPosition` and are drawn with `set1pFov`, as the Mac client does; an original capture with the explosive pack agrees within 20 pixels ([anim.md](../formats/anim.md#first-person)). No cut sleeve with any of the five Soviet kits.

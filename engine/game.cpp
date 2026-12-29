@@ -3004,31 +3004,33 @@ void Game::pose() {
                                                    [&](const std::string& n, int o) { return phys.joint(v.id, n, o); },
                                                    nullptr, false, &nodes);
         place_guns(v, nodes, parts);
+        std::set<std::string> own;  // the nodes of the player's seat
         if (mine) {  // the seat's eye: the first Camera below its PlayerControlObject, not inside another seat's
             has_eye_ = false;
             const std::string want = seat >= 0 && static_cast<size_t>(seat) < v.seats.size() ? v.seats[static_cast<size_t>(seat)].pco : "";
             size_t at = 0;
             while (at < nodes.size() && nodes[at].name != want) ++at;
             if (at == nodes.size()) at = 0;
-            for (size_t k = at + 1; k < nodes.size() && nodes[k].depth > nodes[at].depth && !has_eye_; ++k) {
+            for (size_t k = at + 1; k < nodes.size() && nodes[k].depth > nodes[at].depth; ++k) {
                 if (nodes[k].type == "playercontrolobject") {
                     int d = nodes[k].depth;
                     while (k + 1 < nodes.size() && nodes[k + 1].depth > d) ++k;
-                } else if (nodes[k].type == "camera") {
-                    eye_ = nodes[k].world, has_eye_ = true;
+                    continue;
                 }
+                own.insert(nodes[k].name);
+                if (nodes[k].type == "camera" && !has_eye_) eye_ = nodes[k].world, has_eye_ = true;
             }
         }
         // First person in a cockpit: the vehicle's own outside would wall the eye in (no back-face culling), so only
-        // the seat's weapons and the cockpit inside around the eye are drawn; elsewhere cockpit insides are hidden.
-        bool inside = mine && gunner_view && has_eye_;
+        // the seat's weapons and its cockpit inside are drawn; elsewhere cockpit insides are hidden.
+        // A seat without a cockpit of its own (a tank's roof gunner) sees the vehicle from outside, as the original.
+        const auto cockpit = [&](const DrawItem& p) { return p.cockpit == 2 && own.count(p.owner) != 0; };
+        bool inside = mine && gunner_view && has_eye_ && std::any_of(parts.begin(), parts.end(), cockpit);
         const Seat* my_seat = mine && seat >= 0 && static_cast<size_t>(seat) < v.seats.size() ? &v.seats[static_cast<size_t>(seat)] : nullptr;
         for (size_t i = 0; i < parts.size() && i < v.parts; ++i) {
             scene[v.first + i].world = parts[i].world;
             if (inside) {
-                const Mat4& w = parts[i].world;
-                float dx = w.m[12] - eye_.m[12], dy = w.m[13] - eye_.m[13], dz = w.m[14] - eye_.m[14];
-                bool keep = (parts[i].cockpit == 2 && dx * dx + dy * dy + dz * dz < 9) ||
+                bool keep = cockpit(parts[i]) ||
                             (my_seat && std::any_of(my_seat->guns.begin(), my_seat->guns.end(), [&](const Gun& g) { return parts[i].owner == g.def.name; }));
                 if (!keep) scene[v.first + i].world = hidden;
             } else if (parts[i].cockpit == 2) {
