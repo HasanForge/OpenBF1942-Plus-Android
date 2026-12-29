@@ -59,21 +59,39 @@ SDL_Scancode scancode(const std::string& name) {
     return cache[name] = SDL_GetScancodeFromName(sdl.c_str());
 }
 
-// The window with a current context: --gles an OpenGL ES 3.0 one (the API phones have), else desktop GL 3.3 core.
-SDL_Window* open_window(bool gles, int w, int h, SDL_GLContext* ctx) {
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gles ? 0 : 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, gles ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-    SDL_Window* win = SDL_CreateWindow("OpenBF1942-Plus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
-    if (!win) throw std::runtime_error(SDL_GetError());
-    *ctx = SDL_GL_CreateContext(win);
-    if (!*ctx) throw std::runtime_error(SDL_GetError());
-    SDL_GL_SetSwapInterval(1);
-    return win;
-}
+// The one window of the program, for the menus and every level: made at the first call, closed when the program ends.
+// `fresh` (--shot): a new one of w x h. Its context is --gles an OpenGL ES 3.0 one (the API phones have), else desktop
+// GL 3.3 core, new each time: the renderer leaves its textures and meshes to it.
+struct Window {
+    SDL_Window* win;
+    SDL_GLContext ctx;
 
+    Window(bool gles, int w, int h, bool fresh) {
+        static SDL_Window* shared = nullptr;
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gles ? 0 : 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, gles ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+        if (shared && fresh) SDL_DestroyWindow(shared), shared = nullptr;
+        if (!shared) shared = SDL_CreateWindow("OpenBF1942-Plus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+        win = shared;
+        if (!win) throw std::runtime_error(SDL_GetError());
+        ctx = SDL_GL_CreateContext(win);
+        if (!ctx) throw std::runtime_error(SDL_GetError());
+        SDL_GL_SetSwapInterval(1);
+        SDL_PumpEvents();
+        SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);  // keys and clicks meant for the screen before; closing the window stays
+    }
+    ~Window() {
+        SDL_SetRelativeMouseMode(SDL_FALSE);
+        SDL_StopTextInput();
+        SDL_GL_DeleteContext(ctx);
+    }
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+};
+
+constexpr int kWindowW = 1280, kWindowH = 720;
 constexpr int kNext = 3, kClosed = 4;  // run(): the round is over (--maplist, --rounds), the window was closed; Esc is 0
 
 // The level list of the skirmish screen: the levels of the mod stack with single player scripts, which a skirmish
@@ -193,9 +211,10 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
 
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
-    int W = static_cast<int>(kMenuW), H = static_cast<int>(kMenuH);
-    SDL_GLContext ctx = nullptr;
-    SDL_Window* win = open_window(gles, W, H, &ctx);
+    const Uint32 start = SDL_GetTicks();
+    int W = shot.empty() ? kWindowW : static_cast<int>(kMenuW), H = shot.empty() ? kWindowH : static_cast<int>(kMenuH);
+    Window window(gles, W, H, !shot.empty());
+    SDL_Window* win = window.win;
     Renderer renderer(vfs);
     // Menu sounds: the Sound/... game calls play patches of menu/menusound.ssc (no device, or --shot: printed)
     const std::vector<SoundPatch> menu_sounds =
@@ -244,7 +263,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
         SDL_Event ev;
         in.click = false, in.typed.clear(), in.keys.clear();
         const float before = in.now;
-        in.now = shot.empty() ? static_cast<float>(SDL_GetTicks()) / 1000.0f : static_cast<float>(frame) / 10;
+        in.now = shot.empty() ? static_cast<float>(SDL_GetTicks() - start) / 1000.0f : static_cast<float>(frame) / 10;
         if (post_show > 0) {  // counted down by the frame time from 2 to below 1, then IsMainMenu (Mac client updateMainMenu)
             if (post_show >= 1) post_show -= in.now - before;
             else if (MemeObject* v = meme.named("IsMainMenu")) post_show = 0, v->fields["value"].num = 1;
@@ -257,7 +276,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
             if (ev.type == SDL_QUIT) running = 0;
             if (ev.type == SDL_KEYDOWN && in.focus) {  // an edit box has the keys; Esc ends the typing, not the menu
                 if (auto k = edit_keys.find(ev.key.keysym.sym); k != edit_keys.end()) in.keys.push_back(k->second);
-            } else if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) running = 0;
+            } else if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat) running = 0;  // a repeat: still held from leaving the game
             if (ev.type == SDL_TEXTINPUT)  // UTF-8 to the fonts' Latin-1; other characters dropped
                 for (const char* t = ev.text.text; *t; ++t) {
                     unsigned char a = static_cast<unsigned char>(t[0]), b = static_cast<unsigned char>(t[1]);
@@ -295,15 +314,12 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
             renderer.save_ppm(shot, W, H), running = 0;
         SDL_GL_SwapWindow(win);
     }
-    SDL_GL_DeleteContext(ctx);
-    SDL_DestroyWindow(win);
-    SDL_Quit();
     return 0;
 }
 
 // A game on a server (--connect): the connection outlives the levels and the window.
 struct Online {
-    static uint32_t clock() { return net::clock_ms(); }  // SDL's starts again with each window
+    static uint32_t clock() { return net::clock_ms(); }  // the raw clock, as the server's
     net::Socket socket;
     net::Client link;
     std::unique_ptr<Vfs> vfs;  // the scripts the network layer goes by, apart from the window's
@@ -364,7 +380,6 @@ int run(int argc, char** argv, Online* online = nullptr) {
             } catch (const std::exception& e) {  // a level that does not load
                 if (shot) throw;
                 std::fprintf(stderr, "error: %s\n", e.what());
-                SDL_Quit();
                 continue;
             }
             if (shot || r == kClosed) return r;
@@ -482,6 +497,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
     SDL_SetMainReady();
     const bool wslg = std::getenv("WSL_DISTRO_NAME") != nullptr;  // running inside WSL, so input comes through WSLg
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+    const Uint32 start = SDL_GetTicks();  // the game's times count from here
     // Sound: the game adds voices, SDL's audio thread mixes them; without a device the game runs silent.
     Sounds sounds(vfs, con, 44100);  // the mixer locks its voice list itself; files load outside that lock
     {
@@ -520,9 +536,9 @@ int run(int argc, char** argv, Online* online = nullptr) {
     } close_audio{audio};
     if (audio) SDL_PauseAudioDevice(audio, 0);
     else if (shot.empty()) std::printf("no audio device (%s): silent\n", SDL_GetError());
-    int W = 1280, H = 720;
-    SDL_GLContext ctx = nullptr;
-    SDL_Window* win = open_window(gles, W, H, &ctx);
+    int W = kWindowW, H = kWindowH;
+    Window window(gles, W, H, !shot.empty());
+    SDL_Window* win = window.win;
     Renderer renderer(vfs, con, hm, info, scene, objects);
     game.print_weapon();
     Font font;
@@ -623,7 +639,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
             for (int n = 0; n < 8; ++n)
                 if (pressed("c_piradio" + std::to_string(n + 1))) in.radio = n;
             in.fire = held("c_pifire"), in.alt_fire = held("c_pialtfire");
-            const float t = static_cast<float>(SDL_GetTicks()) / 1000.0f;
+            const float t = static_cast<float>(SDL_GetTicks() - start) / 1000.0f;
             if (online) online->follow.step(online->view, online->link, game, in, t, dt);
             else game.step(t, dt, in);
         } else {
@@ -652,7 +668,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
         }
         if (audio) {
             sounds.mixer.listen(Listener{{cam.x, cam.y, cam.z}, {std::cos(cam.yaw), 0, -std::sin(cam.yaw)}});
-            float now_s = static_cast<float>(SDL_GetTicks()) / 1000.0f;
+            float now_s = static_cast<float>(SDL_GetTicks() - start) / 1000.0f;
             for (auto& e : game.sounds) {
                 if (!e.script.empty()) sounds.soldier(e.script, e.patch, e.pos, e.tmpl);
                 else if (e.effect) sounds.effect(e.tmpl, e.pos);
@@ -679,7 +695,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
         SDL_GL_GetDrawableSize(win, &W, &H);
         game.tracers(projectiles);
         // shortcut: the .baf frame rate is a guess; --shot renders at t = 1 s so captures are repeatable.
-        float seconds = live ? static_cast<float>(SDL_GetTicks()) / 1000.0f : 1.0f;
+        float seconds = live ? static_cast<float>(SDL_GetTicks() - start) / 1000.0f : 1.0f;
         renderer.draw(scene, cam, W, H, seconds, show_collision, projectiles, game.soldiers, game.effect_sprites(), game.effect_meshes());
         if (has_font) renderer.hud(hud_layout(font, game.hud_info(), W, H), W, H, font.texture);
         if (!shot.empty() && (!online || static_cast<float>(SDL_GetTicks() - began) >= sim_seconds * 1000)) {
@@ -693,9 +709,6 @@ int run(int argc, char** argv, Online* online = nullptr) {
             worst_work = work, worst_ph[0] = static_cast<float>(ph_game - now) * ms, worst_ph[1] = static_cast<float>(ph_sound - ph_game) * ms,
             worst_ph[2] = static_cast<float>(ph_end - ph_sound) * ms;
     }
-    SDL_GL_DeleteContext(ctx);
-    SDL_DestroyWindow(win);
-    SDL_Quit();
     return closed ? kClosed : next ? kNext : 0;
 }
 
@@ -742,6 +755,8 @@ int play_online(int argc, char** argv) {
         while (!online.team()) {
             online.poll();
             if (online.link.state() == net::Client::Connected) online.view.send(online.link, net::Action{});
+            SDL_PumpEvents();  // the last level's window is still open
+            if (SDL_HasEvent(SDL_QUIT)) return 0;
             SDL_Delay(33);
         }
         std::printf("the server plays %s (%s)\n", online.level.c_str(), online.mode.c_str());
@@ -757,6 +772,7 @@ int play_online(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::atexit(SDL_Quit);
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // unbuffered: a log file or pipe sees each message as it happens
     try {
         if (argc >= 5 && std::any_of(argv + 3, argv + argc, [](const char* s) { return !std::strcmp(s, "--connect"); })) return play_online(argc, argv);

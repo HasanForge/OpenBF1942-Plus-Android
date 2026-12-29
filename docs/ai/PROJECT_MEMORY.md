@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Sounds no longer cut, one window for menu and game
+
+- The maintainer heard sounds cut in a battle on Linux: the mixer's cap of 256 voices was full without any stall, because some 200 loops of far vehicles counted and the oldest one-shot went, however near. Now loops do not count and the least audible one-shot goes: 1,457 audible layers cut in 3 minutes of Berlin before, none after, on six levels. The first guess, layers waiting for ever for their trigger, was measured and wrong.
+- The menu and every level now share one window; each gets its own GL context, since the renderer leaves its textures and meshes to it. Live, both start at 1280 x 720 and keep the size the player gives; `--shot` sizes, pictures and logs are unchanged. Checked with injected clicks, three times menu, game, Esc.
+- Open: Esc still ends the game; the original keeps it running behind its menu. Not tried on Windows.
+
 ## 2026-12-28 — First tests on native Linux
 
 - Kubuntu, NVIDIA: builds without warnings (GCC 15), both sweeps clean, 78 of 78; the window holds 75 Hz on Wayland and X11; `--gles` pictures equal desktop GL's on 8 levels but for a few pixels; WSLg's audio stalls are gone; `rfa.py extract` wrote all 112 archives, every file with its size.
