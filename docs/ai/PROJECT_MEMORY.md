@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Release v0.4.0 published
+
+- Everything since v0.3.0, with notes and four new screenshots (weapon bar, Spitfire, spawn screen, scoreboard), taken in a game folder without a profile so that no player name shows.
+- The zip tried on Windows: menu, a level, its server and our window joining it. The original client was not tried with this build.
+- Next: the original client with the scoreboard, landing gear and spawn choice; other levels and several people.
+
 ## 2026-12-29 — Weapon bar and mouse wheel
 
 - The maintainer missed the original's row of weapons at the bottom while choosing one. It is there now with its own pictures, times and sounds, and the wheel, unread until now, goes through it; the trigger takes the lit weapon without a shot ([hud.md](../formats/hud.md#weapon-bar)). Checked live with injected keys and wheel.
