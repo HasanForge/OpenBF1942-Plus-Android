@@ -38,6 +38,16 @@ struct MapIcon {  // a minimap marker
     float rgba[4] = {1, 1, 1, 1};
 };
 
+// The row of the kit's weapons along the bottom while one is chosen (the Mac client's menu::Weapon). Items count from 1.
+struct WeaponBar {
+    float until = -1, stay = 0;  // game time it goes at; seconds it stays after the last choice
+    int chosen = 0;              // the item lit
+    bool by_key = false;         // opened by a number key: the trigger fires, it does not confirm
+    bool open(float t) const { return t < until; }
+    void turn(int by, int items, int held, float t);  // the wheel: the next (+1) or previous (-1) of `items`, round and round
+    void took(int item, float t);                     // that item came to hand
+};
+
 // What the game shows; built by Game::hud_info.
 struct HudInfo {
     bool on = false;  // a player exists
@@ -62,6 +72,8 @@ struct HudInfo {
         bool chosen;
     };
     std::vector<SpawnMark> spawns;  // with spawn_open: where the player's side can come back
+    std::vector<std::string> weapon_icons;  // the weapon bar: a picture per item of the kit; empty: closed
+    int weapon_chosen = 0;                  // the item lit, from 1
     float hit = 0;                  // a shot of the player's hit someone: 1, down to 0 a second later (the mark on the crosshair)
     float spread = 0;               // weapon deviation as a fraction of the half screen height (opens the crosshair)
     int rounds = -1, spare = 0;     // rounds -1: unlimited (not shown)

@@ -1327,6 +1327,9 @@ int main() {
         const auto m_or_enter = [](const std::string& key) { return key == "m" || key == "enter"; };
         assert(c.held("airplayerinputcontrolmap", "c_pimap", m_or_enter) && c.held("defaultgamecontrolmap", "c_giingamemenu", m_or_enter));
         keys["c"] = false;
+        keys["axis_2+"] = true;  // the wheel up
+        assert(c.held("defaultplayerinputcontrolmap", "c_pinextitem", down) && !c.held("defaultplayerinputcontrolmap", "c_piprevitem", down));
+        keys["axis_2+"] = false;
         keys["arrowup"] = true;
         assert(c.axis("airplayerinputcontrolmap", "c_pipitch", down, motion) == 1);
         keys["arrowup"] = false;
@@ -2184,6 +2187,28 @@ int main() {
             t.health_empty = "h_e", t.health_full = "h_f", t.soldier_icon = "menu/texture/soldier/icon_us_soldier_standing";
             std::vector<HudQuad> tq = hud_layout(f, t, 800, 600);
             assert(std::any_of(tq.begin(), tq.end(), [&](const HudQuad& q) { return q.tex == t.soldier_icon && q.x == 89 && q.y == 522.5f && q.w == 64; }));
+        }
+        {  // the weapon bar: the wheel goes round and stays 3 s, a key 1.5 s; whatever comes to hand meanwhile closes it
+            WeaponBar b;
+            b.turn(1, 5, 3, 10);
+            assert(b.open(12.9f) && !b.open(13.1f) && b.chosen == 4 && !b.by_key);
+            b.turn(1, 5, 3, 11), b.turn(1, 5, 3, 11);
+            assert(b.chosen == 1 && b.open(13.9f));
+            b.turn(-1, 5, 3, 11);
+            assert(b.chosen == 5);
+            b.took(5, 12);
+            assert(!b.open(12));
+            b.took(2, 20);
+            assert(b.open(21.4f) && !b.open(21.6f) && b.by_key && b.chosen == 2);
+            b.turn(-1, 0, 3, 30);
+            assert(!b.open(30));  // a kit without pictures
+            HudInfo k = info;
+            k.weapon_icons = {"i1", "i2"}, k.weapon_chosen = 2;
+            std::vector<HudQuad> kq = hud_layout(f, k, 800, 600);
+            auto icon = std::find_if(kq.begin(), kq.end(), [](const HudQuad& q) { return q.tex == "i2"; });
+            assert(icon != kq.end() && icon->x == 274 && icon->y == 525 && icon->w == 64);
+            assert((icon - 1)->x == 275 && (icon - 1)->w == 61 && (icon - 1)->u0 < 0);  // lit from behind
+            assert(kq.size() == hud_layout(f, info, 800, 600).size() + 4);
         }
         {  // a kill line: the killer's flag at (10, 104) and the text in its team colour (allies blue)
             HudInfo k = info;

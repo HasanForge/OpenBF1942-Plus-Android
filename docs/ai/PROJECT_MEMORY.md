@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Weapon bar and mouse wheel
+
+- The maintainer missed the original's row of weapons at the bottom while choosing one. It is there now with its own pictures, times and sounds, and the wheel, unread until now, goes through it; the trigger takes the lit weapon without a shot ([hud.md](../formats/hud.md#weapon-bar)). Checked live with injected keys and wheel.
+- Weapon keys count once per press: holding 4 as an engineer no longer flips between the pack and the detonator.
+- The maintainer played the changes of 2026-12-28 on Windows (menu and pause, one window, spawn screen, scoreboard, first person, tracks, landing gear, sound): all well.
+
 ## 2026-12-28 — Aircraft raise their landing gear
 
 - From the maintainer's play test. When the gear goes up was already known, for its sound; now its legs, wheels and hatches turn too ([vehicles.md](../formats/vehicles.md)).

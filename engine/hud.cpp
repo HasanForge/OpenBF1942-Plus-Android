@@ -126,6 +126,20 @@ const HudInfo::SpawnMark* spawn_at(const HudInfo& in, float x, float y) {
     return best;
 }
 
+void WeaponBar::turn(int by, int items, int held, float t) {
+    if (items <= 0) return;
+    if (!open(t)) by_key = false, stay = 3, chosen = held;
+    until = t + stay;
+    chosen += by;
+    if (chosen > items) chosen = 1;
+    if (chosen < 1) chosen = items;
+}
+
+void WeaponBar::took(int item, float t) {
+    if (open(t)) until = -1;  // confirmed, or a second key: the original closes it
+    else by_key = true, stay = 1.5f, chosen = item, until = t + stay;
+}
+
 std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) {
     std::vector<HudQuad> q;
     if (!in.on) return q;
@@ -239,6 +253,17 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
     } else if (in.vehicle_hp >= 0) {
         std::string v = in.vehicle + "  " + std::to_string(in.vehicle_hp);
         text(v, W - 10 * s - text_width(f, v, s), in.ammo_empty.empty() ? by : 527 * sy - lh, white);
+    }
+
+    // the weapon bar (menu/InGame, Weapon/SelectingWeapon): six 64-unit cells from (210, 525), the chosen one's ground lit
+    if (!in.weapon_icons.empty()) {
+        const float lit[4] = {0.7109375f, 0.8242188f, 0.46875f, 0.4f};  // Weapon/Color
+        V(210, 525, 512, 64, "menu/texture/ingame_weaponbar_512x64", 0, 0, 1, 1);
+        for (size_t i = 0; i < in.weapon_icons.size() && i < 6; ++i) {
+            const float x = 210 + 64 * static_cast<float>(i);
+            if (static_cast<int>(i) + 1 == in.weapon_chosen) vsolid(x + 1, 528, 61, 58, lit);
+            V(x, 525, 64, 64, in.weapon_icons[i], 0, 0, 1, 1);
+        }
     }
 
     if (in.spawn_open) q.resize(soldier);  // the original hides the soldier's and vehicle's displays behind its spawn screen

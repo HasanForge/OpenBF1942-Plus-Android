@@ -631,6 +631,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         SDL_GetWindowSize(win, &ww, &wh);
         const auto point = [&](int x, int y) { point_x = static_cast<float>(x) * kMenuW / static_cast<float>(ww), point_y = static_cast<float>(y) * kMenuH / static_cast<float>(wh); };
         float mouse_x = 0, mouse_y = 0;  // this frame's look motion (turrets when driving)
+        int wheel = 0;                   // this frame's turn: up +, down -
         bool toggle_view = false;        // V, or the profile's camera key: first / third person
         Camera& cam = game.cam;
         while (SDL_PollEvent(&ev)) {
@@ -645,6 +646,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_RIGHT) look = false;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10 && !ev.key.repeat && !play.empty()) grab = !grab;
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) grab = false;
+            if (ev.type == SDL_MOUSEWHEEL) wheel += ev.wheel.y;
             if (ev.type == SDL_MOUSEBUTTONDOWN && !play.empty() && shot.empty()) grab = true;
             if (game.spawn.open) {  // the mouse points
                 if (ev.type == SDL_MOUSEMOTION) point(ev.motion.x, ev.motion.y);
@@ -683,6 +685,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             Uint32 buttons = SDL_GetMouseState(nullptr, nullptr);
             Controls::Down down = [&](const std::string& name) {
                 if (name.rfind("button_", 0) == 0) return (buttons & SDL_BUTTON(std::atoi(name.c_str() + 7) == 1 ? SDL_BUTTON_RIGHT : std::atoi(name.c_str() + 7) == 2 ? SDL_BUTTON_MIDDLE : SDL_BUTTON_LEFT)) != 0;
+                if (name.rfind("axis_2", 0) == 0) return name.back() == '+' ? wheel > 0 : wheel < 0;
                 SDL_Scancode c = scancode(name);
                 return c != SDL_SCANCODE_UNKNOWN && k[c] != 0;
             };
@@ -714,9 +717,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             in.jump = held("c_piaction"), in.slow = held("c_piwalk"), in.use = pressed("c_piuse"), in.reload = held("c_pireload");
             in.crouch = held("c_picrouch"), in.prone = pressed("c_pilie"), in.view = pressed("c_pitogglecameramode") || toggle_view;
             for (int n = 0; n < 9; ++n)  // on foot a kit weapon, in a vehicle a seat (as the original's c_PIMenuSelect)
-                if (held("c_pimenuselect" + std::to_string(n + 1))) in.select = in.seat = n;
+                if (pressed("c_pimenuselect" + std::to_string(n + 1))) in.select = in.seat = n;
             for (int n = 0; n < 8; ++n)
                 if (pressed("c_piradio" + std::to_string(n + 1))) in.radio = n;
+            in.wheel = held("c_pinextitem") ? 1 : held("c_piprevitem") ? -1 : 0;
             in.fire = held("c_pifire"), in.alt_fire = held("c_pialtfire");
             if (pressed("c_pimap")) game.big_map = !game.big_map;
             show_scores = held("c_pishowscoreboard") || controls.held("defaultgamecontrolmap", "c_gishowscoreboard", down);
@@ -727,7 +731,8 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 if (in.select >= 0 && in.select < 5) game.spawn.kit = in.select;
                 in.select = in.seat = -1;
             }
-            fire_held = game.spawn.open || (fire_held && in.fire);  // the click that closes the screen is no shot
+            // the click that closes the screen, or takes a weapon from the bar, is no shot
+            fire_held = game.choose_weapon(in) || game.spawn.open || (fire_held && in.fire);
             if (fire_held) in.fire = in.alt_fire = false;
             const float t = static_cast<float>(SDL_GetTicks() - start) / 1000.0f;
             if (online) online->follow.step(online->view, online->link, game, in, t, dt);

@@ -102,6 +102,7 @@ struct GameInput {
     bool view = false;      // pressed this frame: first / third person
     int radio = -1;         // F1..F8 pressed this frame (0-based): radio menu, then message
     int seat = -1;          // number key in a vehicle: move to that seat (0-based)
+    int wheel = 0;          // turned this frame: +1 the next weapon, -1 the previous
     int number = -1;        // of the client's action, which its shots' spread goes by; -1 none
 };
 
@@ -244,6 +245,9 @@ public:
     bool controls_camera() const { return cur >= 0 || player >= 0; }
     // The ControlMap that applies: on foot, in a land or sea vehicle, in an aircraft
     const char* control_map() const;
+    // The wheel and the trigger on the weapon bar, before the step: a confirmed choice becomes in.select. True: the
+    // trigger confirmed, which is no shot.
+    bool choose_weapon(GameInput& in);
     HudInfo hud_info() const;                            // what the on-screen HUD shows now
     void print_weapon() const;
 
@@ -680,6 +684,10 @@ private:
     std::vector<std::pair<size_t, size_t>> loadout_items;  // per slot: first draw item, count (held weapon models)
     size_t add_weapon_items(const std::string& weapon);    // appends a hand weapon's parts far below; returns the count
     void select(size_t i);
+    WeaponBar weapon_bar_;
+    bool wheel_sound_ = false;  // the wheel turned: heard in the next step
+    std::vector<std::string> weapon_icons() const;  // the kit's addWeaponIcon pictures, by item
+    void menu_sound(int patch);                     // of menu/menusound.ssc, at the ear
     void refill_loadout();
     void equip_player(int kit);  // from own_armory_
     bool was_dead_ = false;      // when the spawn screen last looked

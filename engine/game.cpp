@@ -978,12 +978,36 @@ size_t Game::charge_slot(const std::vector<std::pair<WeaponDef, Ammo>>& kit, siz
     return other;
 }
 
+std::vector<std::string> Game::weapon_icons() const {
+    std::vector<std::string> icons;
+    if (const ConObject* t = object_template(kit_template(team, opt.kit)))
+        for (const auto& [m, a] : t->props)
+            if (m == "addweaponicon" && !a.empty()) icons.push_back(menu_texture(a[0]));
+    return icons;
+}
+
+void Game::menu_sound(int patch) { sounds.push_back({soldier_tmpl, {cam.x, cam.y, cam.z}, -1, false, false, "menu/menusound.ssc", patch}); }
+
+bool Game::choose_weapon(GameInput& in) {
+    if (player < 0 || player_dead || cur >= 0 || spawn.open) return weapon_bar_.until = -1, false;
+    if (in.wheel) {
+        weapon_bar_.turn(in.wheel, static_cast<int>(weapon_icons().size()), hand.item, now);
+        wheel_sound_ = weapon_bar_.open(now);
+    }
+    if (!in.fire || !weapon_bar_.open(now) || weapon_bar_.by_key) return false;
+    in.fire = false;
+    if (weapon_bar_.chosen == hand.item || slot_of(loadout, weapon_bar_.chosen - 1) >= loadout.size()) weapon_bar_.until = -1;
+    else in.select = weapon_bar_.chosen - 1;  // select() closes the bar
+    return true;
+}
+
 void Game::select(size_t i) {
     if (i >= loadout.size() || i == slot) return;
     loadout[slot].second = hand_ammo;
     hand_ammo.reload_until = -1;  // switching away cancels a reload (shortcut: no switch time)
     slot = i, hand = loadout[i].first, hand_ammo = loadout[i].second, hand_next = now + 0.3f;
     zoomed = false;
+    weapon_bar_.took(hand.item, now), menu_sound(2);
 }
 
 void Game::refill_loadout() {
@@ -2818,6 +2842,7 @@ void Game::step(float t, float dt, const GameInput& in) {
             if (g == all.end() || !g->second.active || g->second.team != team) spawn.chosen = false, spawn.lost = true;
         }
     }
+    if (std::exchange(wheel_sound_, false)) menu_sound(1);
     radio(in.radio);
     if (in.view && cur >= 0) gunner_view = !gunner_view;  // --drive has no player
     if (player >= 0) {
@@ -3273,6 +3298,7 @@ HudInfo Game::hud_info() const {
     h.on = true, h.team = team, h.hp = static_cast<int>(std::ceil(std::max(0.0f, player_hp) * 100 / full));  // percent
     h.winner = game.winner;
     h.hit = std::max(0.0f, 1 - (now - marked_));
+    if (weapon_bar_.open(now) && cur < 0 && !player_dead) h.weapon_icons = weapon_icons(), h.weapon_chosen = weapon_bar_.chosen;
     // teammates in sight within 100 m (range guessed), named above the head (2 m)
     if (!player_dead || cur >= 0) {
         Mat4 vp = perspective(cam.fov, 1.0f, 0.5f, 4000.0f) * view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch);

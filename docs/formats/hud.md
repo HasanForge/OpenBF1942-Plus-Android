@@ -68,6 +68,7 @@ Numbers up to 28 and from 55 on are the team's radio, the others local. They rea
 A screen-space overlay drawn after the 3D scene:
 - crosshair, as measured on maintainer captures at 1920 × 1080: opaque yellow (254, 254, 0) ticks 2 px thick, 24 × 18 px long, 10 / 7 px off the centre (10 and 4 units of the 800 × 600 layout, stretched per axis), and a 3 × 2 px centre dot. It opens with the weapon's deviation (running: 37 / 28 px), stretched the same way; our deviation-to-gap scale (deviation over the view's half height × 300 units) is unverified. (`Game.setCrossHairRadius 5`, `setCrossHairSize 5` in `menu.con`: meaning unread.)
 - the mark of a hit on the crosshair: four strokes of 3 × 1 units round the centre, turned 0.8 rad into an X with its middle open, in the crosshair's colour, fading evenly over 1 s (`menu/InGame`, `CrossHair/HitIndicationTime`; time from the Mac client's `BFPlayer::update`; not compared with a capture);
+- the [weapon bar](#weapon-bar) while a weapon is chosen;
 - tickets per team with their flags, above the minimap (top right);
 - health bar and weapon, bottom left, with the soldier's figure right of the bar: the soldier template's `setSoldierStandingIcon` / `setSoldierCrouchIcon` / `setSoldierProneIcon` (`menu/texture/soldier/`) by posture, standing in a vehicle, 64 × 64 units at (89, 522.5) as on maintainer captures;
 - the vehicle's hit points, bottom right;
@@ -90,6 +91,17 @@ The pixel scale is height / 480, rounded. The weapon line shows rounds / spare m
 Each seat's `PlayerControlObject` names it: `setVehicleIcon "Vehicle/Icon_sherman.tga"` (a 128 × 128 picture, `menu/texture/vehicle/`), `setVehicleIconPos 54/103` (the seat's spot on it, texels; the gunner's seat of the same tank says 32/61), `setNumberOfWeaponIcons`, `setPrimaryAmmoIcon` / `setSecondaryAmmoIcon` (`menu/texture/ammo/icon_cannon`…, 64 × 64, art in the lower half) and `setPrimaryAmmoBar` / `setSecondaryAmmoBar` (`ABAmmoBarReloadBar`, `ABAmmoBarHeatBar`).
 
 Measured on the captures (800 × 600 units): the soldier's health bar stays; the vehicle's green bar (`vehicle_healthbar_*_32x64`) at (174, 525.5); the picture at (199, 450), 128 × 128, with a blue dot at the icon position (matches within a unit); per weapon, primary from x 550 and secondary from 670: a small bar (reload: green and segmented; heat: dark) at y 547, the ammunition bar (`ammobar_*_32x64`) 19 to the right, then the panel (`ammobar_vehicle_panel_64x64`) with the icon 40 to the right, the count at its top left (we show the rounds and fill the bar by rounds / `magSize`: the primary from the seat's weapon, the secondary from its alternate one, a tank's coaxial gun or an aircraft's bombs). A single weapon icon goes in the right slot (guessed). The soldier's posture figure and the turret dial are listed above.
+
+## Weapon bar
+
+A row of the kit's weapons along the bottom while one is chosen. Layout from `menu/InGame` (the `CullNode` on `Weapon/SelectingWeapon`), behaviour from the Mac client (`menu::Weapon`, `BFSoldier::enableItem`, `Setup::processPlayerInput`); checked by eye in our window, not against a capture.
+
+- `ingame_weaponbar_512x64` at (210, 525), six cells of 64 units. Cell *n* shows the kit template's *n*th `addWeaponIcon` (`menu/texture/weapon/`), which goes by `itemIndex`; the chosen one's ground, 61 × 58 at (1, 3) in the cell, is lit in `Weapon/Color` (0.71, 0.82, 0.47, alpha 0.4), under the picture.
+- A number key takes the weapon at once and shows the bar for 1.5 s. Another weapon coming to hand while it is open closes it.
+- The wheel (`c_PINextItem` up, `c_PIPrevItem` down) opens it for 3 s, counted again from each turn, and moves the light round the kit's items; the weapon stays in hand. The trigger then takes the lit one, without a shot; left alone, nothing changes. In a bar a key opened, the wheel moves the light but the trigger fires.
+- Sounds: `menu/menusound.ssc` patch 1 (`toggleItem`) for the wheel, 2 (`selectItem`) for a weapon taken.
+
+Not done: the wheel on the spawn screen, which goes through the kits in the original.
 
 ## Minimap
 

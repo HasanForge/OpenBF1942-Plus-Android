@@ -38,6 +38,7 @@ const char* kDefaults =
     "ControlMap.addKeysToAxisMapping c_PIThrottle IDFKeyboard IDKey_W IDKey_S\n"
     "ControlMap.addKeysToAxisMapping c_PIYaw IDFKeyboard IDKey_D IDKey_A\n"
     "ControlMap.addKeyToTriggerMapping c_PIAction IDFKeyboard IDKey_Space c_CMNonRepetive\n"
+    "ControlMap.addAxisToTriggerMapping c_PINextItem c_PIPrevItem IDFMouse IDAxis_2\n"
     "ControlMap.addKeyToTriggerMapping c_PIWalk IDFKeyboard IDKey_LeftShift c_CMPushAndHold\n"
     "ControlMap.addButtonToTriggerMapping c_PIFire IDFMouse IDButton_0 c_CMPushAndHold\n"
     "ControlMap.addButtonToTriggerMapping c_PIAltFire IDFMouse IDButton_1 c_CMPushAndHold\n"
@@ -106,6 +107,8 @@ void Controls::parse(const std::string& text) {
         else if (cmd == "controlmap.addkeystoaxismapping") maps[map][low(a[1])].push_back({key_name(a[3]), key_name(a[4])});
         else if (cmd == "controlmap.addaxistoaxismapping" && low(a[2]) == "idfmouse")
             maps[map][low(a[1])].push_back({key_name(a[3]), "", true, std::atoi(a[4].c_str()) != 0});
+        else if (cmd == "controlmap.addaxistotriggermapping" && low(a[3]) == "idfmouse")  // an input for each way it moves
+            maps[map][low(a[1])].push_back({key_name(a[4]) + "+", ""}), maps[map][low(a[2])].push_back({key_name(a[4]) + "-", ""});
         else if (cmd == "controlmap.addkeytotriggermapping" || cmd == "controlmap.addbuttontotriggermapping")
             maps[map][low(a[1])].push_back({key_name(a[3]), ""});
     }

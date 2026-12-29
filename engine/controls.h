@@ -15,7 +15,7 @@ std::string con_arg(const std::string& body, const std::string& cmd);
 
 class Controls {
 public:
-    // One binding: a key or mouse button name, lower case without its ID prefix ("w", "arrowup", "button_0"); axes
+    // One binding: a key or mouse button name, lower case without its ID prefix ("w", "arrowup", "button_0", "axis_2+" the wheel up); axes
     // have the key for +1 and for -1.
     // shortcut: the trigger mode (c_CMPushAndHold / c_CMNonRepetive) is not kept; the caller decides which inputs
     // act once per press.
