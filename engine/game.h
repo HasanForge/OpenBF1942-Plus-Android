@@ -661,6 +661,7 @@ private:
     bool has_eye_ = false;
     bool cockpits_hidden_ = false;  // static cockpit insides hidden once
     float hands[3] = {-0.12f, -1.56f, 0.1f};  // center1pHands: the 1p rig's origin from the camera
+    float hands_fov = 0.47f;                  // set1pFov: the arms' own vertical field of view, radians
     float chute_k = 0;                         // setParachuteDrag / mass of the player's soldier
     float fall_damage(int character, float full);  // hit points lost on the last landing
     bool lying = false;      // prone toggled on

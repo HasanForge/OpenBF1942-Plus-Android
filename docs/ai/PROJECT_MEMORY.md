@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — First-person arms placed by the data
+
+- The maintainer saw the left sleeve end in mid-air with the DP: the arms' place was a fit by eye to one capture. They now hang by `center1pHands` plus the weapon's `soldierCameraPosition` and are drawn with `set1pFov`, as the Mac client does; an original capture with the explosive pack agrees within 20 pixels ([anim.md](../formats/anim.md#first-person)). No cut sleeve with any of the five Soviet kits.
+- Open: the zoomed offset and field of view (`soldierZoomPosition`, `soldierZoomFov`).
+- Seen on the way, not fixed: holding 4 as an engineer flips between the pack and the detonator every step, as the weapon keys count while held.
+
 ## 2026-12-28 — The profile's camera key changes the view
 
 - C, the retail profiles' camera key (`c_PIToggleCameraMode`), drew our red collision meshes over the vehicle instead of changing the view: the binding was not read. It now does what V does; the collision meshes keep C in the free camera only (`--collision` anywhere). The view key also works with `--drive`, which has no soldier.

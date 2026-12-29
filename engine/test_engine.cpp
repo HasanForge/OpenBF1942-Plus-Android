@@ -1683,12 +1683,13 @@ int main() {
         Vfs vfs;
         std::string w = "ObjectTemplate.create Projectile B\nObjectTemplate.create HandFireArms Sniper\nObjectTemplate.projectileTemplate B\nObjectTemplate.velocity 800\nObjectTemplate.zoomFov 0.1\nObjectTemplate.unZoomBetweenFireTime 3.0\n"
                         "ObjectTemplate.useScope 1\nObjectTemplate.setScopeIcon \"Sniper.tga\"\n"
-                        "ObjectTemplate.create HandFireArms Rifle\nObjectTemplate.projectileTemplate B\nObjectTemplate.velocity 800\nObjectTemplate.zoomFov 0.4\nObjectTemplate.setScopeIcon \"sniper.tga\"\n";
+                        "ObjectTemplate.create HandFireArms Rifle\nObjectTemplate.projectileTemplate B\nObjectTemplate.velocity 800\nObjectTemplate.zoomFov 0.4\nObjectTemplate.soldierCameraPosition -0.02/-0.03/0.01\nObjectTemplate.setScopeIcon \"sniper.tga\"\n";
         vfs.add("z.con", std::vector<uint8_t>(w.begin(), w.end()));
         Con con(vfs);
         con.run("z.con");
         WeaponDef s = weapon_def(con, "Sniper"), r = weapon_def(con, "Rifle");
         assert(s.zoom_fov == 0.1f && s.unzoom == 3.0f && s.scope == "menu/texture/sniper" && r.zoom_fov == 0.4f && r.scope.empty());
+        assert(r.cam_pos[0] == -0.02f && r.cam_pos[1] == -0.03f && r.cam_pos[2] == 0.01f && s.cam_pos[2] == 0);
         HudInfo h;
         h.on = true, h.scope = s.scope;
         Font f;

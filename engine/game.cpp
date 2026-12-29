@@ -942,6 +942,7 @@ void Game::parachute_of(const std::string& tmpl) {
         if (k == "setparachutedrag" && !a.empty()) drag = static_cast<float>(std::atof(a[0].c_str()));
         else if (k == "mass" && !a.empty()) mass = std::max(1.0f, static_cast<float>(std::atof(a[0].c_str())));
         else if (k == "center1phands" && !a.empty()) parse_vec3(a[0], hands);
+        else if (k == "set1pfov" && !a.empty()) if (const float v = static_cast<float>(std::atof(a[0].c_str())); v > 0 && v < 3) hands_fov = v;
     chute_k = std::isfinite(drag) ? std::max(0.0f, drag) / mass : 0.0f;
 }
 
@@ -3105,18 +3106,16 @@ void Game::pose() {
         if (in_seat) me.lower = in_seat->lower, me.upper = in_seat->upper, me.weapon.clear();
         else if (player_dead) me.lower = "lb_diecheststand", me.upper = "ub_diecheststand", me.weapon.clear(), me.hold = player_died_at;
         else if (cur < 0) motion_states(player, move_f, me);  // after the held weapon: swim / ladder / fall states hide it
-        // First person: the 1p arms and body hang from the camera at the eye (center1pHands), with the states'
+        // First person: the 1p arms and body hang from the camera at the eye (center1pHands + the weapon's soldierCameraPosition), with the states'
         // first-person animations; the held weapon follows their right hand.
         Mat4 eye = translate(p[0], p[1] + eye_height(), p[2]) * rotation_ypr(cam.yaw * 57.29578f, -cam.pitch * 57.29578f, 0);
-        // shortcut: center1pHands' x (-0.12) is left out and the arms' field of view is 0.75 rad, both fitted by eye to
-        // an original-client screenshot (El Alamein, Thompson); set1pFov (0.47) drew them nearly twice as large.
         // through a scope the arms and weapon are not drawn (shortcut: soldierZoomPosition, the zoomed weapon's offset, is not applied)
-        Mat4 rig = fp && !(zoom_view() && !hand.scope.empty()) ? eye * translate(0, hands[1], hands[2]) : translate(0, -10000, 0);
+        Mat4 rig = fp && !(zoom_view() && !hand.scope.empty()) ? eye * translate(hands[0] + hand.cam_pos[0], hands[1] + hand.cam_pos[1], hands[2] + hand.cam_pos[2]) : translate(0, -10000, 0);
         std::vector<DrawItem> fparts = build_object(con, vfs, soldier_tmpl, rig, skipped, nullptr, hide_3p);
         for (size_t i = 0; i < fparts.size() && i < fp_parts; ++i) scene[fp_first + i].world = fparts[i].world;
         if (fp) {
             SoldierView mine = me;
-            mine.first = fp_first, mine.parts = fp_parts, mine.first_person = true, mine.fov = 0.75f;
+            mine.first = fp_first, mine.parts = fp_parts, mine.first_person = true, mine.fov = hands_fov;
             mine.muzzle = hand.muzzle, mine.shot = last_shot;
             std::copy(hand.muzzle_pos, hand.muzzle_pos + 3, mine.muzzle_pos);
             soldiers.push_back(mine);

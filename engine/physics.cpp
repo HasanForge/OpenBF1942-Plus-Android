@@ -351,6 +351,7 @@ WeaponDef weapon_def(const Con& con, const std::string& name) {
         }
         else if (k == "setasynchronyfire") wd.in_turn = std::atoi(a[0].c_str()) != 0;
         else if (k == "velocity") wd.velocity = num(a);
+        else if (k == "soldiercameraposition" && !a.empty()) parse_vec3(a[0], wd.cam_pos);
         else if (k == "zoomfov") wd.zoom_fov = std::clamp(num(a), 0.0f, 1.0f);
         else if (k == "unzoombetweenfiretime") wd.unzoom = std::max(0.0f, num(a));
         else if (k == "usescope") use_scope = num(a) != 0;
