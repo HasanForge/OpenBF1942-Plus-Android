@@ -18,8 +18,8 @@ Playing
 3. With no arguments it opens the original main menu. Choose SINGLEPLAY,
    INSTANT BATTLE, a level and a team, then START: conquest against bots.
    The profile panel (USE, NEW, DELETE) saves to your game's
-   Mods\bf1942\Settings, as the original does. Esc in the game quits (it does
-   not go back to the menu yet).
+   Mods\bf1942\Settings, as the original does. Esc in the game pauses
+   it and shows the menu; Esc again goes on, END CURRENT GAME leaves it.
    To start a level directly, from a command prompt in this folder:
 
      play.bat Wake --play 1
@@ -57,8 +57,8 @@ Controls (your game profile's keys are used when it has them)
   R reload, 1-9 weapons, G detonate explosive packs, shift walk,
   E get in / out of a vehicle, 1-8 change seat, left ctrl crouch, Z prone,
   space jump (falling: parachute), V first / third person, F1-F7 radio,
-  F10 frees the mouse, Esc returns to the menu (or
-  quits, without one). Aircraft: W / S throttle, the mouse or
+  F10 frees the mouse, Esc pauses and shows the menu
+  (or quits, when started without it). Aircraft: W / S throttle, the mouse or
   the arrows pitch and roll, A / D rudder.
 
 What to expect

@@ -79,6 +79,11 @@ struct Window {
         ctx = SDL_GL_CreateContext(win);
         if (!ctx) throw std::runtime_error(SDL_GetError());
         SDL_GL_SetSwapInterval(1);
+        take();
+    }
+    // Draws here from now on: at the start, and in a game when the menu over it has gone.
+    void take() {
+        SDL_GL_MakeCurrent(win, ctx);
         SDL_PumpEvents();
         SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);  // keys and clicks meant for the screen before; closing the window stays
     }
@@ -93,6 +98,8 @@ struct Window {
 
 constexpr int kWindowW = 1280, kWindowH = 720;
 constexpr int kNext = 3, kClosed = 4;  // run(): the round is over (--maplist, --rounds), the window was closed; Esc is 0
+constexpr int kResume = 5, kLeave = 6;  // run_menu() over a game: back to it, or it was given up; 0 quits
+enum class MenuAt { Start, Back, Paused };  // the program's start, after a game, over a paused game
 
 // The level list of the skirmish screen: the levels of the mod stack with single player scripts, which a skirmish
 // loads, with the game calls behind that screen. shortcut: the original's own filter (flags of its level list) is unread.
@@ -124,6 +131,12 @@ bool skirmish_call(const std::string& call, Skirmish& sk, MenuInput::List& list,
     else if (call == "Skirmish/ScrollDownSkirmishLevelsList") ++list.first;
     else if (call == "Skirmish/StartSkirmish") {
         if (list.selected < 0 || list.selected >= static_cast<int>(sk.levels.size())) return true;
+        MemeObject* game = meme.named("Join/Disconnect/ShowDisconnect");
+        MemeObject* sure = meme.named("Skirmish/ShowSkirmishDisconnectConfirm");
+        if (game && sure && game->num("value") != 0 && sure->num("value") != 2) {  // over a game: ask; yes sets 2 and calls again
+            sure->fields["value"].num = 1;
+            return true;
+        }
         sk.start = sk.levels[static_cast<size_t>(list.selected)];
         if (const MemeObject* t = meme.named("Campaign/Team")) sk.team = t->num("value") == 2 ? "2" : "1";
         const char* from[] = {"Skirmish/SkirmishAiSkill", "Skirmish/SkirmishBotRatio", "Skirmish/SkirmishNrOfLives", "Options/General/SkirmishPercentageOfBots"};
@@ -142,9 +155,10 @@ bool skirmish_call(const std::string& call, Skirmish& sk, MenuInput::List& list,
 }
 
 // --menu: the original front end from menu/Battlefield (C4: drawn, buttons switch screens; the skirmish screen's
-// calls are run, the other game calls printed). A started skirmish leaves its level, team and settings in sk. again:
-// back from a game, so the profile is chosen already.
-int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
+// calls are run, the other game calls printed). A started skirmish leaves its level, team and settings in sk.
+int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
+    sk = {};
+    int result = 0;
     std::string shot;
     std::vector<std::array<float, 2>> clicks;  // --click x y (repeatable): with --shot, clicks there (menu units) at 4 s, 5 s, ...
     std::vector<std::array<std::string, 2>> paths;  // --path layer screen (repeatable): show a screen at the start
@@ -172,8 +186,12 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
     MemeObject* root = meme.file("Battlefield");
     // the game's side: no menu file sets InitEffect to 0, which starts the opening (background, then the menu after
     // 2 s); unverified, read from menu/Background and menu/BattlefieldMenu
-    if (MemeObject* v = meme.named("InitEffect")) v->fields["value"].num = 0;
-    if (MemeObject* v = meme.named("Profile/ShowMainProfile"); v && again) v->fields["value"].num = 0;
+    // over a paused game there is no opening, and the menu offers to leave it (2: a single player game; 0: a skirmish)
+    if (MemeObject* v = meme.named("InitEffect"); v && at != MenuAt::Paused) v->fields["value"].num = 0;
+    if (MemeObject* v = meme.named("Profile/ShowMainProfile"); v && at != MenuAt::Start) v->fields["value"].num = 0;  // the profile is chosen already
+    if (at == MenuAt::Paused)
+        for (auto [name, value] : {std::pair{"Join/Disconnect/ShowDisconnect", 2}, {"StartingGame", 0}, {"FocusEffect/Init/ShowBackground", 1}, {"FocusEffect/Init/AlphaRight", 1}})
+            if (MemeObject* v = meme.named(name)) v->fields["value"].num = value;
     for (auto& [layer, screen] : paths) {  // as a SetPathAction would
         MemeObject *l = meme.named(layer), *d = meme.named(screen);
         if (!l || !d) throw std::runtime_error("--path: no " + (l ? screen : layer));
@@ -273,10 +291,14 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
         int ww = 1, wh = 1;
         SDL_GetWindowSize(win, &ww, &wh);
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) running = 0;
+            if (ev.type == SDL_QUIT) {
+                running = result = 0;
+                break;
+            }
             if (ev.type == SDL_KEYDOWN && in.focus) {  // an edit box has the keys; Esc ends the typing, not the menu
                 if (auto k = edit_keys.find(ev.key.keysym.sym); k != edit_keys.end()) in.keys.push_back(k->second);
-            } else if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat) running = 0;  // a repeat: still held from leaving the game
+            } else if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat)  // a repeat: still held from the game
+                running = 0, result = at == MenuAt::Paused ? kResume : 0;
             if (ev.type == SDL_TEXTINPUT)  // UTF-8 to the fonts' Latin-1; other characters dropped
                 for (const char* t = ev.text.text; *t; ++t) {
                     unsigned char a = static_cast<unsigned char>(t[0]), b = static_cast<unsigned char>(t[1]);
@@ -302,6 +324,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
         MenuFrame f = menu_layout(root, in, W, H);
         for (auto& c : f.calls)
             if (c == "Exit/Exit") running = 0;
+            else if (c == "Join/Disconnect/Disconnect") running = 0, result = kLeave;
             else if (skirmish_call(c, sk, levels, meme, profiles)) running = running && sk.start.empty();
             else if (profile_call(c, profiles, meme, profile_list)) {
             } else if (c == "PostShowEvent") {
@@ -314,7 +337,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, bool again) {
             renderer.save_ppm(shot, W, H), running = 0;
         SDL_GL_SwapWindow(win);
     }
-    return 0;
+    return result;
 }
 
 // A game on a server (--connect): the connection outlives the levels and the window.
@@ -359,12 +382,20 @@ struct Online {
     }
 };
 
-int run(int argc, char** argv, Online* online = nullptr) {
+// The menu a game was started from, for Esc to open it again over the game.
+struct FromMenu {
+    int argc;
+    char** argv;
+    Skirmish& sk;
+};
+
+int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullptr) {
     if (argc >= 4 && !std::strcmp(argv[3], "--menu")) {
+        Skirmish sk;
+        FromMenu from{argc, argv, sk};
         for (bool again = false, shot = false;; again = true) {  // the menu, a game, and back to the menu
-            Skirmish sk;
-            int r = run_menu(argc, argv, sk, again);
-            if (sk.start.empty()) return r;
+            if (sk.start.empty()) run_menu(argc, argv, sk, again ? MenuAt::Back : MenuAt::Start);
+            if (sk.start.empty()) return 0;
             // the game as these options start it (the menu's --shot and --gles carried over); --rounds 1: it ends, 10 s
             // after the round
             std::printf("menu: skirmish on %s, team %s\n", sk.start.c_str(), sk.team.c_str());
@@ -375,8 +406,10 @@ int run(int argc, char** argv, Online* online = nullptr) {
                 else if (!std::strcmp(argv[i], "--shot") && i + 1 < argc) shot = true, args.insert(args.end(), {argv[i], argv[i + 1]});
             std::vector<char*> a;
             for (std::string& s : args) a.push_back(s.data());
+            sk.start.clear();  // the menu over the game may choose the next
+            int r;
             try {
-                r = run(static_cast<int>(a.size()), a.data());
+                r = run(static_cast<int>(a.size()), a.data(), nullptr, &from);
             } catch (const std::exception& e) {  // a level that does not load
                 if (shot) throw;
                 std::fprintf(stderr, "error: %s\n", e.what());
@@ -387,7 +420,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
     }
     if (argc < 4) {
         std::fprintf(stderr,
-                     "usage: obf_mapview <BF1942_DIR> <mod> --menu [--path layer screen]... [--profiles settings_dir] [--shot out.ppm [--click x y]... [--type text] [--menu-time s]] [--gles]   the original front end (esc: quit, from a game back here; profiles from <mod>/Settings, written there);\n"
+                     "usage: obf_mapview <BF1942_DIR> <mod> --menu [--path layer screen]... [--profiles settings_dir] [--shot out.ppm [--click x y]... [--type text] [--menu-time s]] [--gles]   the original front end (esc: quit; in a game: pause it behind this menu, and back; profiles from <mod>/Settings, written there);\n"
                      "  a skirmish started there plays as <level> --play <team> --mode singleplayeraxis|singleplayerallied --skirmish ... (with --shot, the game's shot)\n"
                      "       obf_mapview <BF1942_DIR> <mod> --connect a.b.c.d:port [--name s] [--team 1|2] [--password p] [--kit 0-4] [--shot out.ppm [--sim s]] [--gles]   play on an obf_server; while dead, 1-5 choose the kit\n"
                      "       obf_mapview <BF1942_DIR> <mod> <level> [--shot out.ppm] [--cam x y z yaw pitch] [--mode conquest|ctf|tdm|coop|objectivemode|singleplayeraxis|singleplayerallied] [--skirmish skill ratio lives bots%%] [--score-limit n] [--time-limit min] [--maplist file] [--rounds n] [--soldier <template>] [--drive <vehicle>] [--play <team 1|2 or soldier>] [--kit 0-4] [--friendly-fire pct] [--max-players n] [--sim s] [--fire-ahead] [--collision] [--no-objects] [--gles]\n"
@@ -497,7 +530,7 @@ int run(int argc, char** argv, Online* online = nullptr) {
     SDL_SetMainReady();
     const bool wslg = std::getenv("WSL_DISTRO_NAME") != nullptr;  // running inside WSL, so input comes through WSLg
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
-    const Uint32 start = SDL_GetTicks();  // the game's times count from here
+    Uint32 start = SDL_GetTicks();  // the game's times count from here, pauses left out
     // Sound: the game adds voices, SDL's audio thread mixes them; without a device the game runs silent.
     Sounds sounds(vfs, con, 44100);  // the mixer locks its voice list itself; files load outside that lock
     {
@@ -572,12 +605,16 @@ int run(int argc, char** argv, Online* online = nullptr) {
             }
         }
         SDL_Event ev;
+        bool pause = false;
         float mouse_x = 0, mouse_y = 0;  // this frame's look motion (turrets when driving)
         bool toggle_view = false;        // V: first / third person
         Camera& cam = game.cam;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) running = false, closed = true;
-            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) running = false;
+            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat) {
+                if (menu) pause = true;
+                else running = false;
+            }
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_c) show_collision = !show_collision;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_v && !ev.key.repeat) toggle_view = true;
             if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_RIGHT) look = true;
@@ -594,6 +631,21 @@ int run(int argc, char** argv, Online* online = nullptr) {
                 mouse_x += xrel, mouse_y += yrel;
                 if (play.empty()) cam.yaw += xrel * 0.004f, cam.pitch = std::clamp(cam.pitch - yrel * 0.004f, -1.5f, 1.5f);
             }
+        }
+        if (pause && running) {  // the original's: a single player game stands still and silent behind its menu
+            const Uint32 from = SDL_GetTicks();
+            if (audio) SDL_PauseAudioDevice(audio, 1);
+            const int r = run_menu(menu->argc, menu->argv, menu->sk, MenuAt::Paused);
+            if (r != kResume) {  // given up, another skirmish chosen, or the program closed
+                closed = r == 0 && menu->sk.start.empty();
+                break;
+            }
+            window.take();
+            actx.last = 0;
+            if (audio) SDL_PauseAudioDevice(audio, 0);
+            const Uint32 away = SDL_GetTicks() - from;
+            start += away, next_at += next_at ? away : 0;
+            last = SDL_GetPerformanceCounter(), look = false;
         }
         SDL_SetRelativeMouseMode(look || grab ? SDL_TRUE : SDL_FALSE);
         Uint64 now = SDL_GetPerformanceCounter();

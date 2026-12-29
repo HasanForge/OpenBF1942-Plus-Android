@@ -2,11 +2,17 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Esc pauses a skirmish behind the menu
+
+- Esc in a game started from the menu ended it. It now opens the menu over the game, which stands still and silent until Esc again, as the original does in single player; END CURRENT GAME, QUIT and starting another skirmish ask first with the menu files' own questions ([meme.md](../formats/meme.md#drawing-the-menus-c-engine)).
+- The menu is loaded again each time over the game's own GL context, rather than kept: 0.1 s, and nothing of the two is mixed. Seven ways through it checked with scripted input and pictures, on X11 too.
+- Open: the same on a server, where the game must go on (`--connect` still quits on Esc, as does a level started directly); the menu forgets the screen it was on. Not tried on Windows.
+
 ## 2026-12-28 — Sounds no longer cut, one window for menu and game
 
 - The maintainer heard sounds cut in a battle on Linux: the mixer's cap of 256 voices was full without any stall, because some 200 loops of far vehicles counted and the oldest one-shot went, however near. Now loops do not count and the least audible one-shot goes: 1,457 audible layers cut in 3 minutes of Berlin before, none after, on six levels. The first guess, layers waiting for ever for their trigger, was measured and wrong.
 - The menu and every level now share one window; each gets its own GL context, since the renderer leaves its textures and meshes to it. Live, both start at 1280 x 720 and keep the size the player gives; `--shot` sizes, pictures and logs are unchanged. Checked with injected clicks, three times menu, game, Esc.
-- Open: Esc still ends the game; the original keeps it running behind its menu. Not tried on Windows.
+- Not tried on Windows.
 
 ## 2026-12-28 — First tests on native Linux
 
