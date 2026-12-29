@@ -101,6 +101,31 @@ void hud_text(const Font& f, const std::string& s, float x, float y, float scale
     }
 }
 
+namespace {
+// The large map on the 800 x 600 layout (the Mac client's MenuMapNode::update)
+constexpr float kBigX = 280, kBigY = 30, kBigSize = 512;
+
+struct MapView {  // what a map shows: its middle and half its width and height, metres
+    float x, z, rx, rz;
+};
+MapView big_view(const HudInfo& in) {
+    const float* a = in.map_area;
+    if (a[2] > 0 && a[3] > 0) return {a[0] + a[2] / 2, a[1] + a[3] / 2, a[2] / 2, a[3] / 2};
+    return {in.world / 2, in.world / 2, in.world / 2, in.world / 2};
+}
+}  // namespace
+
+const HudInfo::SpawnMark* spawn_at(const HudInfo& in, float x, float y) {
+    const float u = (x - kBigX) / kBigSize, v = (y - kBigY) / kBigSize;
+    if (!in.spawn_open || in.world <= 0 || u < 0 || v < 0 || u > 1 || v > 1) return nullptr;
+    const MapView m = big_view(in);
+    const HudInfo::SpawnMark* best = nullptr;
+    float d = 0.15f;
+    for (const HudInfo::SpawnMark& s : in.spawns)
+        if (float o = std::hypot((s.x - m.x) / (2 * m.rx) + 0.5f - u, (m.z - s.z) / (2 * m.rz) + 0.5f - v); o < d) d = o, best = &s;
+    return best;
+}
+
 std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) {
     std::vector<HudQuad> q;
     if (!in.on) return q;
@@ -116,7 +141,7 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
     // crosshair, as measured on maintainer captures (1920 x 1080): opaque yellow (254, 254, 0) ticks 2 px thick, 10
     // units long, 4 from the centre, in the 800 x 600 layout stretched per axis (24 x 18 px), and a 3 x 2 px centre dot.
     // It opens with the weapon's deviation, stretched the same way. shortcut: deviation-to-gap scale unverified.
-    {
+    if (!in.spawn_open) {
         const float yellow[4] = {254 / 255.0f, 254 / 255.0f, 0, 1}, ux = W / 800, uy = H / 600;
         float gap = std::max(4.0f, in.spread * 300), t = std::max(1.0f, std::round(H / 540)), cx = std::round(W / 2), cy = std::round(H / 2);
         float gx = std::round(gap * ux), gy = std::round(gap * uy), lx = std::round(10 * ux), ly = std::round(10 * uy);
@@ -155,6 +180,7 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
         vtext(std::to_string(in.tickets[team - 1]), bx + 62, 8.5f, 13, team == 2 ? ally : axis, true);
     }
 
+    const size_t soldier = q.size();
     // health bar (64 x 64 texels at 47.5, 525; the bar is columns 0-21, rows 2-61, filled from the bottom)
     float by = H - 10 * s - lh;
     if (!in.health_empty.empty()) {
@@ -215,33 +241,42 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
         text(v, W - 10 * s - text_width(f, v, s), in.ammo_empty.empty() ? by : 527 * sy - lh, white);
     }
 
+    if (in.spawn_open) q.resize(soldier);  // the original hides the soldier's and vehicle's displays behind its spawn screen
+
     // minimap, top right (173 x 171 at 621, 32), north up, 2 x 200 m around the player (shortcut: span estimated from
-    // the grid lines in a capture; zoom levels not read), the level's 8 x 8 grid, markers
+    // the grid lines in a capture; zoom levels not read), the level's 8 x 8 grid, markers; or the large map in its place
     if (in.world > 0) {
-        const float mx = 621, my = 32, mw = 173, mh = 171, r = 200;
+        const float mx = in.big_map ? kBigX : 621, my = in.big_map ? kBigY : 32, mw = in.big_map ? kBigSize : 173, mh = in.big_map ? kBigSize : 171;
+        const MapView m = in.big_map ? big_view(in) : MapView{in.map_x, in.map_z, 200, 200};
         vsolid(mx - 1.5f, my - 1.5f, mw + 3, mh + 3, frame);
-        V(mx, my, mw, mh, "@minimap", (in.map_x - r) / in.world, (in.map_z + r) / in.world, (in.map_x + r) / in.world, (in.map_z - r) / in.world);
+        V(mx, my, mw, mh, "@minimap", (m.x - m.rx) / in.world, (m.z + m.rz) / in.world, (m.x + m.rx) / in.world, (m.z - m.rz) / in.world);
         const float grid[4] = {1, 1, 1, 0.35f}, cell = in.world / 8;
         for (int k = 1; k < 8; ++k) {
-            float gx = (static_cast<float>(k) * cell - in.map_x + r) / (2 * r), gz = (in.map_z + r - static_cast<float>(k) * cell) / (2 * r);
+            float gx = (static_cast<float>(k) * cell - m.x + m.rx) / (2 * m.rx), gz = (m.z + m.rz - static_cast<float>(k) * cell) / (2 * m.rz);
             if (gx > 0 && gx < 1) vsolid(mx + gx * mw, my, 0.5f, mh, grid);
             if (gz > 0 && gz < 1) vsolid(mx, my + gz * mh, mw, 0.6f, grid);
         }
-        for (const MapIcon& ic : in.icons) {
-            float ix = mx + (ic.x - in.map_x + r) / (2 * r) * mw, iy = my + (in.map_z + r - ic.z) / (2 * r) * mh, sz = ic.size * 0.5f;
-            if (ix < mx || iy < my || ix > mx + mw || iy > my + mh) continue;
+        auto marker = [&](const MapIcon& ic) {
+            float ix = mx + (ic.x - m.x + m.rx) / (2 * m.rx) * mw, iy = my + (m.z + m.rz - ic.z) / (2 * m.rz) * mh, sz = ic.size * 0.5f;
+            if (ix < mx || iy < my || ix > mx + mw || iy > my + mh) return;
             // square on screen, sized by the width scale (captures: the 32-unit ring 77 px round, soldier arrows 19 px), so
             // turning does not squash them
             float px = sz * sx;
             q.push_back({ix * sx - px / 2, iy * sy - px / 2, px, px, 0, 0, 1, 1, {ic.rgba[0], ic.rgba[1], ic.rgba[2], ic.rgba[3]}, ic.tex, ic.yaw});
+        };
+        for (const MapIcon& ic : in.icons) marker(ic);
+        // where the side can come back: white rings 16 units across, the chosen one with a dot (unverified: which pictures)
+        for (const HudInfo::SpawnMark& s : in.spawns) {
+            marker({s.x, s.z, 0, "menu/texture/minimap/map_circle", 32});
+            if (s.chosen) marker({s.x, s.z, 0, "menu/texture/minimap/map_dot", 32});
         }
         // The player's grid cell, bottom left ("D4": columns A-H along x, rows 1-8 from the north), as the captures.
         int col = std::clamp(static_cast<int>(in.map_x / cell), 0, 7), row = 7 - std::clamp(static_cast<int>(in.map_z / cell), 0, 7);
-        vtext(std::string(1, static_cast<char>('A' + col)) + std::to_string(row + 1), 627, 189, 10, white);
+        if (!in.big_map) vtext(std::string(1, static_cast<char>('A' + col)) + std::to_string(row + 1), 627, 189, 10, white);
     }
     // Under the minimap: one 12 x 4.4 bar per control point in its owner's colour, every 22.5 units from x 634
     // (measured on the captures: blue 107 142 206, red 173 44 41); neutral grey.
-    if (!in.flag_teams.empty()) {
+    if (!in.flag_teams.empty() && !in.big_map) {
         const float strip[4] = {0.1f, 0.075f, 0.06f, 0.85f}, blue[4] = {107 / 255.0f, 142 / 255.0f, 206 / 255.0f, 1},
                     red[4] = {173 / 255.0f, 44 / 255.0f, 41 / 255.0f, 1}, none[4] = {0.5f, 0.5f, 0.5f, 1};
         vsolid(621, 207.5f, 173, 10.5f, strip);
@@ -253,7 +288,7 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
     // (1920 x 1080): a line every 13.3 units from y 105, text at x 40, ~9 units high, in the killer's team colour (axis
     // 255 89 89, allies 102 153 255); the killer's flag (16 x 10.5) at x 10; a white bar (1.25 wide) at x 5 along all
     // the lines. Captures, wrecks and our own notes are white, without a flag.
-    if (!in.feed.empty()) {
+    if (!in.feed.empty() && !in.spawn_open) {
         const float red[4] = {1, 89 / 255.0f, 89 / 255.0f, 1}, blue[4] = {102 / 255.0f, 153 / 255.0f, 1, 1};
         vsolid(5, 103.3f, 1.25f, 13.3f * static_cast<float>(in.feed.size()) - 1.7f, white);
         float fy = 105;
@@ -267,7 +302,7 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
     // radio bar, top left: 64 x 32-texel buttons (frame and icon) with the key written on them, labels below; key
     // slots measured on the captures. Closed: the categories. Open: its category above its slot, its messages below,
     // labels on two alternating lines (shortcut: all drawn lit; the original greys some, rule unread).
-    if ((in.radio_bar || in.radio_open >= 0) && in.spawn_in < 0) {  // the respawn panel takes its place
+    if ((in.radio_bar || in.radio_open >= 0) && in.spawn_in < 0 && !in.spawn_open) {  // the respawn panel takes its place
         static const float slot[8] = {31, 96, 160, 225, 331, 396, 461, 526};
         const float bh = 27, label_h = 6.5f, key_h = 8;
         auto button = [&](int k, float y, const HudInfo::RadioButton& b, float label_y, bool key) {
@@ -298,7 +333,7 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
     // a tank's turret dial, bottom centre (maintainer capture, 1920 x 1080: the disc 50 units across centred at
     // 425, 565): icon_tank_turn_back, the hull (body) fixed, the gun (pipe) turned about the turret by the gun's angle
     // to the hull (unverified: the capture has the gun ahead)
-    if (in.turret_yaw > -50) {
+    if (in.turret_yaw > -50 && !in.spawn_open) {
         const std::string dir = "menu/texture/ingame/icon_tank_turn_";
         const float cx = 425.4f, cy = 565, a = in.turret_yaw;
         V(cx - 26, cy - 26, 64, 64, dir + "back_64x64", 0, 0, 1, 1);
@@ -316,9 +351,15 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
             float h = y < 10 ? 21.1f : 31.1f;
             vsolid(305, y, 256, h, edge), vsolid(305.5f, y + 0.6f, 255, h - 1.2f, fill);
         }
-        vtext("TIME TO SPAWN:", 310, 12.5f, 8, pale);
+        vtext(in.spawn_timer, 310, 12.5f, 8, pale);
         vtext(std::to_string(in.spawn_in), 554, 10.5f, 12, pale, true);
-        vtext("SPAWN POINT SELECTED", 310, 37.5f, 8, pale);
+        // a text too long for its box goes on in a second line
+        const float sc = std::max(1.0f, std::round(8 * sy / static_cast<float>(std::max(1, f.height))));
+        size_t cut = in.spawn_text.size();
+        while (cut != std::string::npos && cut > 0 && text_width(f, in.spawn_text.substr(0, cut), sc) > 246 * sx) cut = in.spawn_text.rfind(' ', cut - 1);
+        if (cut == std::string::npos) cut = in.spawn_text.size();
+        vtext(in.spawn_text.substr(0, cut), 310, 37.5f, 8, pale);
+        if (cut < in.spawn_text.size()) vtext(in.spawn_text.substr(cut + 1), 310, 49, 8, pale);
     }
 
     if (in.winner) {

@@ -495,13 +495,10 @@ void Game::show_soldier(Bot& b, size_t bi, const SoldierState& s, int veh, int s
 
 void Game::show_player(const SoldierState& s, int veh, int at) {
     if (s.life != 0 && s.life != player_life_ && !s.dead) {  // spawned
-        player_life_ = s.life, player_dead = false, opt.kit = s.kit, slot = 0, lying = false, posture = 0;
-        loadout.clear(), loadout_items.clear();
-        for (const std::string& w : kit_weapons(team, s.kit)) {
-            const WeaponDef d = weapon_def(con, w);
-            loadout.push_back({d, Ammo::full(d)}), loadout_items.push_back(own_armory_[lower(w)]);
-            if (lower(w) == lower(s.weapon)) slot = loadout.size() - 1;
-        }
+        player_life_ = s.life, player_dead = false, lying = false, posture = 0;
+        equip_player(s.kit);
+        for (size_t i = 0; i < loadout.size(); ++i)
+            if (lower(loadout[i].first.name) == lower(s.weapon)) slot = i;
         if (!loadout.empty()) hand = loadout[slot].first, hand_ammo = loadout[slot].second;
         phys.set_character_active(player, true), phys.set_posture(player, 0);
         phys.place_character(player, s.pos[0], s.pos[1], s.pos[2]);

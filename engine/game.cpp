@@ -439,7 +439,7 @@ Game::Game(const Vfs& vfs_, Con& con_, const Heightmap& hm_, const TerrainInfo& 
         if (cx < 0 && player >= 0 && !own.empty()) {
             const SpawnPt* sp = own[std::uniform_int_distribution<size_t>(0, own.size() - 1)(rng)];
             appear(player, *sp);
-            cam.yaw = sp->yaw * 3.14159265f / 180.0f;
+            cam.yaw = sp->yaw * 3.14159265f / 180.0f, player_life_ = 1;
             std::printf("player starts on a team %d spawn point at %.0f %.0f %.0f\n", team, sp->pos[0], sp->pos[1], sp->pos[2]);
         }
     }
@@ -449,15 +449,19 @@ Game::Game(const Vfs& vfs_, Con& con_, const Heightmap& hm_, const TerrainInfo& 
     for (const std::string& w : kit_weapons(team, opt.kit)) loadout.push_back({weapon_def(con, w), Ammo::full(weapon_def(con, w))});
     if (loadout.empty() && !hand.name.empty()) loadout.push_back({hand, Ammo::full(hand)});
     if (!loadout.empty()) hand = loadout[0].first;
-    if (opt.client) {
+    spawn.kit = opt.kit;
+    const bool choose = opt.spawn_screen && player >= 0 && !opt.client && player_life_ && drive_at < 0;
+    if (opt.client || choose)  // any kit's weapons may be wanted
         for (const auto& [side, name] : kits)
             for (const std::string& w : kit_weapons(side.first, side.second))
                 for (auto* models : {&armory_, &own_armory_})
-                    if ((models == &armory_ || side.first == team) && !models->count(lower(w))) {
+                    if ((models == &armory_ ? opt.client : side.first == team) && !models->count(lower(w))) {
                         const size_t first = scene.size();
                         (*models)[lower(w)] = {first, add_weapon_items(w)};
                     }
-        player_dead = true;
+    if (opt.client || choose) {
+        // shortcut: the first time there is no wave to wait for (what the original does then is unread)
+        player_dead = true, player_life_ = 0, respawn_at = 0;
         phys.character_position(player, player_died);
         phys.set_character_active(player, false);
     } else if (player >= 0)
@@ -980,6 +984,18 @@ void Game::select(size_t i) {
 void Game::refill_loadout() {
     for (auto& [w, a] : loadout) a = Ammo::full(w);
     if (slot < loadout.size()) hand_ammo = loadout[slot].second;
+}
+
+void Game::equip_player(int kit) {
+    const std::vector<std::string> w = kit_weapons(team, kit);
+    if (w.empty() || own_armory_.empty()) return refill_loadout();
+    opt.kit = kit, slot = 0;
+    loadout.clear(), loadout_items.clear();
+    for (const std::string& name : w) {
+        const WeaponDef d = weapon_def(con, name);
+        loadout.push_back({d, Ammo::full(d)}), loadout_items.push_back(own_armory_[lower(name)]);
+    }
+    hand = loadout[0].first, hand_ammo = loadout[0].second;
 }
 
 void Game::move_spawns() {
@@ -1623,6 +1639,12 @@ void Game::arm_states(SoldierView& v, const std::string& w, const WeaponDef& def
     if (ammo.rounds == 0 && !ammo.reloading(now)) v.weapon = "weaponoutofammo" + w, v.weapon_hold = shot, v.span = 0;
 }
 
+void Game::give_up() {
+    if (player < 0 || player_dead || opt.client) return;  // shortcut: not on a server, whose protocol for it is not read
+    if (cur >= 0) get_in_out();
+    kill_line(nullptr, opt.player_name), player_hp = 0, player_dies();
+}
+
 void Game::player_dies(int killer) {
     player_dead = true, player_died_at = game_time(), respawn_at = next_wave(game_time());
     phys.character_position(player, player_died);  // the camera stays with the body
@@ -2232,11 +2254,11 @@ void Game::think(float t, float step) {
             c.erase(std::remove_if(c.begin(), c.end(), [&](const SpawnPt* sp) { return sp->group != group; }), c.end());
         return c.empty() ? nullptr : c[std::uniform_int_distribution<size_t>(0, c.size() - 1)(rng)];
     };
-    if (player >= 0 && player_dead && t >= respawn_at && !game.winner)
-        if (const SpawnPt* sp = owned_spawn(team, 1)) {
+    if (player >= 0 && player_dead && t >= respawn_at && !game.winner && spawn_request() != 0)
+        if (const SpawnPt* sp = owned_spawn(team, 1, std::max(0, spawn_request()))) {
             appear(player, *sp);
-            player_dead = false, player_hp = hitpoints(soldier_tmpl), cam.yaw = sp->yaw * 3.14159265f / 180.0f;
-            refill_loadout();
+            ++player_life_, player_dead = false, player_hp = hitpoints(soldier_tmpl), cam.yaw = sp->yaw * 3.14159265f / 180.0f;
+            equip_player(spawn.kit);
             if (phys.set_posture(player, 0)) posture = 0, lying = false;
             std::printf("respawned\n");
         }
@@ -2764,6 +2786,15 @@ void Game::step(float t, float dt, const GameInput& in) {
     if (!opt.client) sounds.clear();  // a client's: Follower, before show() adds to them
     move_f = move_r = 0;
     if (in.use && !opt.client) get_in_out();
+    if (opt.spawn_screen && player >= 0) {
+        if (player_dead != was_dead_) was_dead_ = spawn.open = player_dead;
+        if (game.winner) spawn.open = false;
+        if (spawn.chosen) {
+            const auto all = spawn_groups();
+            const auto g = all.find(spawn.group);
+            if (g == all.end() || !g->second.active || g->second.team != team) spawn.chosen = false, spawn.lost = true;
+        }
+    }
     radio(in.radio);
     if (in.view && cur >= 0) gunner_view = !gunner_view;  // --drive has no player
     if (player >= 0) {
@@ -3085,7 +3116,7 @@ void Game::pose() {
         // body stood in front of the eye
         const Seat* in_seat = gunner_view ? nullptr : shown_seat(cur, seat);
         Mat4 w = in_seat ? seated(cur, *in_seat)
-                 : cur >= 0 || fp ? translate(0, -10000, 0) : translate(p[0], p[1], p[2]) * rotation_ypr(cam.yaw * 57.29578f, 0, 0);
+                 : cur >= 0 || fp || (player_dead && !player_life_) ? translate(0, -10000, 0) : translate(p[0], p[1], p[2]) * rotation_ypr(cam.yaw * 57.29578f, 0, 0);
         std::vector<DrawItem> parts = build_object(con, vfs, soldier_tmpl, w, skipped, nullptr, hide_1p);
         for (size_t i = 0; i < parts.size() && i < sol_parts; ++i) scene[sol_first + i].world = parts[i].world;
         if (phys.character_on_ground(player) || cur >= 0) {  // in the air: keep the last state
@@ -3157,6 +3188,24 @@ void Game::pose() {
     }
 }
 
+std::string Game::kit_word(int kit, const std::string& prop) const {
+    if (const ConObject* t = object_template(kit_template(team, kit)))
+        for (const auto& [m, a] : t->props)
+            if (m == prop && a.size() >= 2) {  // the first argument is the kit's place in the list
+                std::string v = a[1];
+                v.erase(std::remove(v.begin(), v.end(), '"'), v.end());
+                return v;
+            }
+    return "";
+}
+
+std::array<int, 5> Game::kit_counts() const {
+    std::array<int, 5> n{};
+    for (const Bot& b : bots)
+        if (!b.dead && b.team == team && b.kit >= 0 && b.kit < 5) ++n[static_cast<size_t>(b.kit)];
+    return n;
+}
+
 std::string Game::minimap_icon(const std::string& tmpl, float* size) const {
     std::string tex;
     if (const ConObject* t = object_template(tmpl))
@@ -3197,6 +3246,16 @@ HudInfo Game::hud_info() const {
         }
     }
     if (player_dead) h.spawn_in = std::max(0, static_cast<int>(std::ceil(respawn_at - now)));
+    h.big_map = big_map || spawn.open, h.spawn_open = spawn.open;
+    std::copy(combat_area_, combat_area_ + 4, h.map_area);
+    if (opt.spawn_screen && !words.empty()) {
+        h.spawn_timer = word("TIME_TO_SPAWN");
+        h.spawn_text = word(spawn.chosen ? "RESPAWN_SPAWN_POINT_SELECTED" : spawn.lost ? "RESPAWN_SPAWN_POINT_LOST" : "RESPAWN_SPAWN_POINT_NOT_SELECTED");
+    }
+    if (spawn.open)
+        for (const auto& [number, g] : spawn_groups())
+            if (g.active && g.team == team)
+                h.spawns.push_back({number, g.x * info.world_size, g.z * info.world_size, spawn.chosen && spawn.group == number});
     for (int t = 0; t < 2; ++t)  // shortcut: TDM and CTF show the team score there (the original's HUD in them unmeasured)
         h.tickets[t] = game.tickets_count() || game.mode == 5 ? static_cast<int>(game.tickets[t + 1]) : game.mode == 1 ? game.captures[t + 1] : game.score[t + 1],
         h.flags[t] = game.owned(t + 1);

@@ -1303,6 +1303,8 @@ int main() {
         assert(std::fabs(c.scale("airplayerinputcontrolmap") - 3.85f) < 1e-5f && std::fabs(c.scale("defaultplayerinputcontrolmap") - 1.35f) < 1e-5f);
         keys["c"] = true;  // the camera key, on foot and driving
         assert(c.held("defaultplayerinputcontrolmap", "c_pitogglecameramode", down) && c.held("landseaplayerinputcontrolmap", "c_pitogglecameramode", down));
+        const auto m_or_enter = [](const std::string& key) { return key == "m" || key == "enter"; };
+        assert(c.held("airplayerinputcontrolmap", "c_pimap", m_or_enter) && c.held("defaultgamecontrolmap", "c_giingamemenu", m_or_enter));
         keys["c"] = false;
         keys["arrowup"] = true;
         assert(c.axis("airplayerinputcontrolmap", "c_pipitch", down, motion) == 1);
@@ -2120,6 +2122,23 @@ int main() {
             std::vector<HudQuad> dq = hud_layout(f, d, 800, 600);
             assert(std::count_if(dq.begin(), dq.end(), [](const HudQuad& q) { return q.x == 305 && q.w == 256; }) == 2);
         }
+        {  // the spawn screen: the large map (512 units at 280, 30) with the side's points; a click takes the nearest within 0.15 of the map
+            HudInfo d = info;
+            d.spawn_in = 6, d.world = 1000, d.big_map = d.spawn_open = true;
+            d.spawns = {{3, 250, 750, false}, {4, 300, 750, true}};
+            std::vector<HudQuad> dq = hud_layout(f, d, 800, 600);
+            auto ring = std::find_if(dq.begin(), dq.end(), [](const HudQuad& q) { return q.tex == "menu/texture/minimap/map_circle"; });
+            auto map = std::find_if(dq.begin(), dq.end(), [](const HudQuad& q) { return q.tex == "@minimap"; });
+            assert(map != dq.end() && map->x == 280 && map->w == 512 && map->u0 == 0 && map->u1 == 1 && map->v0 == 1 && map->v1 == 0);
+            assert(ring != dq.end() && ring->x + ring->w / 2 == 280 + 128 && ring->y + ring->h / 2 == 30 + 128);  // north up
+            assert(std::count_if(dq.begin(), dq.end(), [](const HudQuad& q) { return q.tex == "menu/texture/minimap/map_dot"; }) == 1);
+            assert(spawn_at(d, 405, 160)->group == 3 && spawn_at(d, 450, 158)->group == 4);
+            assert(!spawn_at(d, 408, 158 + 80) && !spawn_at(d, 270, 158));  // too far; off the map
+            d.map_area[0] = 200, d.map_area[1] = 700, d.map_area[2] = d.map_area[3] = 100;  // only the combat area shown
+            assert(spawn_at(d, 280 + 256, 30 + 256)->group == 3);
+            d.spawn_open = false;
+            assert(!spawn_at(d, 405, 160));
+        }
         {  // a tank: the turret dial's three icons, the gun turned by turret_yaw
             HudInfo t = info;
             t.turret_yaw = 0.5f;
@@ -2340,6 +2359,10 @@ int main() {
         MenuFrame f = menu_layout(menu, in, 1600, 600);  // twice as wide: x stretched
         assert(f.quads.size() == 2 && f.quads[0].tex == "menu/texture/Menu/x_64" && f.quads[1].tex == "menu/texture/b");
         assert(f.quads[0].x == 20 && f.quads[0].y == 20 && f.quads[0].w == 128 && f.quads[0].h == 32 && f.quads[1].x == 200);
+        MemeObject part, variable;  // a picture named by the game's variables
+        part.cls = "StringData", part.fields["value"].str = "Kits/a.tga";
+        variable.cls = "VariablePictureNode", variable.fields["first_part"].obj = &part;
+        assert(menu_layout(&variable, in, 800, 600).quads.at(0).tex == "menu/texture/Kits/a");
         ml.named("Flag")->fields["value"].num = 0;
         in.mouse_x = 140, in.mouse_y = 10, in.click = true;  // inside the button's 50 x 20
         f = menu_layout(menu, in, 800, 600);

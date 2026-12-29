@@ -53,6 +53,15 @@ struct HudInfo {
     };
     std::vector<Tag> tags;  // teammates' names over their heads
     int spawn_in = -1;              // dead: whole seconds to the respawn wave; -1 alive
+    std::string spawn_timer = "TIME TO SPAWN:", spawn_text = "SPAWN POINT SELECTED";  // the respawn panel's two boxes
+    bool spawn_open = false;        // the spawn screen: large map with the side's spawn points; the soldier's displays give way
+    bool big_map = false;           // the large map (the map key, or the spawn screen)
+    struct SpawnMark {
+        int group;
+        float x, z;                 // world position
+        bool chosen;
+    };
+    std::vector<SpawnMark> spawns;  // with spawn_open: where the player's side can come back
     float hit = 0;                  // a shot of the player's hit someone: 1, down to 0 a second later (the mark on the crosshair)
     float spread = 0;               // weapon deviation as a fraction of the half screen height (opens the crosshair)
     int rounds = -1, spare = 0;     // rounds -1: unlimited (not shown)
@@ -90,11 +99,15 @@ struct HudInfo {
     std::vector<VehicleWeapon> vehicle_weapons;                // teams 1, 2: their soldiers' setMinimapIcon (national flag)
     int mag = 0;                            // magSize: a full fill
     float world = 0, map_x = 0, map_z = 0;  // minimap: world size (0: none), the point it centres on
+    float map_area[4] = {};                 // what the large map covers: x, z, width, height; width 0: the whole world
     std::vector<MapIcon> icons;
 };
 
 float text_width(const Font& f, const std::string& s, float scale);
 void hud_text(const Font& f, const std::string& s, float x, float y, float scale, const float rgba[4], std::vector<HudQuad>& out);
 std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& info, int w, int h);
+// The spawn point a click on the large map chooses, at x, y in the 800 x 600 layout: the nearest within 0.15 of the map
+// (the Mac client's MenuMapNode::onButtonPress); nullptr: none, or off the map.
+const HudInfo::SpawnMark* spawn_at(const HudInfo& info, float x, float y);
 
 }  // namespace obf

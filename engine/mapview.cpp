@@ -16,9 +16,11 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "conscript.h"
@@ -32,6 +34,7 @@
 #include "render.h"
 #include "scene.h"
 #include "sound.h"
+#include "spawnscreen.h"
 #include "terrain.h"
 #include "vfs.h"
 
@@ -57,6 +60,29 @@ SDL_Scancode scancode(const std::string& name) {
     if (auto r = rename.find(name); r != rename.end()) sdl = r->second;
     else if (name.rfind("numpad", 0) == 0) sdl = "Keypad " + name.substr(6);
     return cache[name] = SDL_GetScancodeFromName(sdl.c_str());
+}
+
+// The mod's lexicon, then bf1942's for the keys it lacks (xpack2's has few); loose files of the mod folders.
+std::map<std::string, std::string> all_words(const char* dir, const char* mod) {
+    std::map<std::string, std::string> words;
+    for (const char* m : {mod, "bf1942"}) {
+        std::ifstream lex(std::filesystem::path(dir) / "Mods" / m / "lexiconAll.dat", std::ios::binary);
+        words.merge(lexicon_parse(std::vector<uint8_t>((std::istreambuf_iterator<char>(lex)), std::istreambuf_iterator<char>())));
+    }
+    return words;
+}
+
+// The menus' .dif fonts (the English ones, at the top)
+std::map<std::string, DifFont> menu_fonts(const Vfs& vfs) {
+    std::map<std::string, DifFont> fonts;
+    for (const std::string& p : vfs.paths("font/"))
+        if (p.size() > 4 && p.compare(p.size() - 4, 4, ".dif") == 0 && p.find('/', 5) == std::string::npos)
+            if (std::string tga = p.substr(0, p.size() - 4); vfs.has(tga + ".tga")) {
+                DifFont& f = fonts[p.substr(5)] = dif_parse(text(vfs, p), tga);
+                auto t = vfs.read(tga + ".tga");  // the header's texture height is not always the image's (standard6)
+                if (t.size() >= 18) f.tex_w = t[12] | t[13] << 8, f.tex_h = t[14] | t[15] << 8;
+            }
+    return fonts;
 }
 
 // The one window of the program, for the menus and every level: made at the first call, closed when the program ends.
@@ -201,11 +227,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
     for (auto& [cls, n] : meme.records) records += n;
     std::printf("menu: %d records, %d references to nothing\n", records, meme.unresolved);
     MenuInput in;
-    std::map<std::string, std::string> words;  // the mod's lexicon, then bf1942's for the keys it lacks (xpack2's has few)
-    for (const char* mod : {static_cast<const char*>(argv[2]), "bf1942"}) {
-        std::ifstream lex(std::filesystem::path(argv[1]) / "Mods" / mod / "lexiconAll.dat", std::ios::binary);
-        words.merge(lexicon_parse(std::vector<uint8_t>((std::istreambuf_iterator<char>(lex)), std::istreambuf_iterator<char>())));
-    }
+    const std::map<std::string, std::string> words = all_words(argv[1], argv[2]);
     in.words = &words;
     MenuInput::List& levels = in.lists["Skirmish/SkirmishLevelsList"];
     skirmish_levels(vfs, sk, levels);
@@ -219,13 +241,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
     profile_call("Profile/InitProfile", profiles, meme, profile_list);
     std::printf("menu: %zu profiles in %s, current '%s'\n", profiles.list.size(), profiles.settings.string().c_str(), profiles.current.c_str());
     float post_show = 0;  // BfMenu::postShowEvent: IsMainMenu set when it runs out
-    for (const std::string& p : vfs.paths("font/"))  // the menus' .dif fonts (the English ones, at the top)
-        if (p.size() > 4 && p.compare(p.size() - 4, 4, ".dif") == 0 && p.find('/', 5) == std::string::npos)
-            if (std::string tga = p.substr(0, p.size() - 4); vfs.has(tga + ".tga")) {
-                DifFont& f = in.fonts[p.substr(5)] = dif_parse(text(vfs, p), tga);
-                auto t = vfs.read(tga + ".tga");  // the header's texture height is not always the image's (standard6)
-                if (t.size() >= 18) f.tex_w = t[12] | t[13] << 8, f.tex_h = t[14] | t[15] << 8;
-            }
+    in.fonts = menu_fonts(vfs);
 
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
@@ -422,14 +438,14 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         std::fprintf(stderr,
                      "usage: obf_mapview <BF1942_DIR> <mod> --menu [--path layer screen]... [--profiles settings_dir] [--shot out.ppm [--click x y]... [--type text] [--menu-time s]] [--gles]   the original front end (esc: quit; in a game: pause it behind this menu, and back; profiles from <mod>/Settings, written there);\n"
                      "  a skirmish started there plays as <level> --play <team> --mode singleplayeraxis|singleplayerallied --skirmish ... (with --shot, the game's shot)\n"
-                     "       obf_mapview <BF1942_DIR> <mod> --connect a.b.c.d:port [--name s] [--team 1|2] [--password p] [--kit 0-4] [--shot out.ppm [--sim s]] [--gles]   play on an obf_server; while dead, 1-5 choose the kit\n"
+                     "       obf_mapview <BF1942_DIR> <mod> --connect a.b.c.d:port [--name s] [--team 1|2] [--password p] [--kit 0-4] [--shot out.ppm [--sim s]] [--gles]   play on an obf_server\n"
                      "       obf_mapview <BF1942_DIR> <mod> <level> [--shot out.ppm] [--cam x y z yaw pitch] [--mode conquest|ctf|tdm|coop|objectivemode|singleplayeraxis|singleplayerallied] [--skirmish skill ratio lives bots%%] [--score-limit n] [--time-limit min] [--maplist file] [--rounds n] [--soldier <template>] [--drive <vehicle>] [--play <team 1|2 or soldier>] [--kit 0-4] [--friendly-fire pct] [--max-players n] [--sim s] [--fire-ahead] [--collision] [--no-objects] [--gles]\n"
                      "  right mouse: look, WASD/QE: move (or drive), shift: fast, C: collision meshes (driving: first / third person), esc: quit\n"
                      "  aircraft: W/S throttle (held), arrows or the mouse pitch (up = nose down) and roll, A/D rudder; the mouse aims turrets (right button held; with --play always)\n"
                      "  --shot with --drive: settles 2 s, drives 4 s (last 2 s steering right), prints the track;\n"
                      "  aircraft: 20 s take-off run, pulling up from 12 s to 16 s; the vehicle fires from 2 s (--fire-ahead: gun\n"
                      "  straight ahead, no steering)\n"
-                     "  --play: walk a soldier (keys from the profile's Settings/Controls.con, else these defaults: WASD, shift walks, space jumps, the mouse looks (F10 frees it), left mouse fires, R reloads, 1-9 weapons, the right mouse button zooms or, with explosive packs, takes the detonator (fire sets them off), left ctrl crouches, Z lies down, V first / third person, in a vehicle the cockpit or chase view), E gets into / out of the nearest vehicle, 1-8 change seat, F1-F7 radio menu then F1-F7 message\n"
+                     "  --play: walk a soldier, once a spawn point and a kit (mouse or 1-5) are chosen and DONE pressed (Enter: that screen again, M: large map; with --shot at once, anywhere; keys from the profile's Settings/Controls.con, else these defaults: WASD, shift walks, space jumps, the mouse looks (F10 frees it), left mouse fires, R reloads, 1-9 weapons, the right mouse button zooms or, with explosive packs, takes the detonator (fire sets them off), left ctrl crouches, Z lies down, V first / third person, in a vehicle the cockpit or chase view), E gets into / out of the nearest vehicle, 1-8 change seat, F1-F7 radio menu then F1-F7 message\n"
                      "  (parked vehicles are drivable with --play or --drive; --play with --drive starts in the nearest parked one of that kind, else a new one); with --shot: runs 2 s, gets into the nearest vehicle,\n"
                      "  drives 2 s, gets out, then reports how far the parked vehicles moved while settling, then plays --sim seconds\n"
                      "  (default 10) of conquest and prints flag changes and tickets\n"
@@ -518,13 +534,13 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     if (opt.player_name.empty()) opt.player_name = Controls::player_name(argv[1], "bf1942");
     if (opt.player_name.empty()) opt.player_name = "Player";
     opt.drive = drive, opt.play = play, opt.kit = kit, opt.fire_ahead = look_demo, opt.shot = !shot.empty() && !online, opt.score_limit = score_limit, opt.time_limit = time_limit, opt.friendly_fire = friendly_fire, opt.max_players = max_players;
-    if (online) opt.client = true, opt.bots = false, opt.max_players = 64, online->follow = {}, online->follow.kit = kit;  // its times are this window's
+    if (online) opt.client = true, opt.bots = false, opt.max_players = 64, online->follow = {};  // its times are this window's
+    opt.spawn_screen = shot.empty() && !play.empty();
     if (skirmish[0]) opt.skirmish(std::atoi(play.c_str()), skirmish[0], skirmish[1], skirmish[2], skirmish[3]);
     Game game(vfs, con, hm, info, scene, level.spawns, opt, Camera{cx, cy, cz, yaw, pitch}, objects);
-    {  // the game's texts (radio menu and messages), a loose file of the mod folder; without it keys are shown
-        std::ifstream lex(std::filesystem::path(argv[1]) / "Mods" / argv[2] / "lexiconAll.dat", std::ios::binary);
-        game.words = lexicon_parse(std::vector<uint8_t>((std::istreambuf_iterator<char>(lex)), std::istreambuf_iterator<char>()));
-    }
+    game.words = all_words(argv[1], argv[2]);  // its texts (radio menu and messages); without them keys are shown
+    std::optional<SpawnScreen> spawn_screen;
+    if (opt.spawn_screen) spawn_screen.emplace(vfs, menu_fonts(vfs), game.words);
     for (auto& [why, n] : game.skipped) skipped[why] += n;
 
     SDL_SetMainReady();
@@ -587,6 +603,8 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     Controls controls;  // the profile's ControlMap scripts; the mod's own, else bf1942's, else the defaults
     if (!controls.load(argv[1], argv[2]) && !controls.load(argv[1], "bf1942")) std::printf("controls: default keys\n");
     std::map<std::string, bool> was_held;  // inputs that act once per press
+    float point_x = -1, point_y = -1;  // the mouse on the spawn screen, in its 800 x 600 layout
+    bool clicked = false, fire_held = false;  // there: the button went down this frame; and is still down from there
     bool running = true, look = false, grab = shot.empty() && !play.empty();
     Uint64 last = SDL_GetPerformanceCounter();
     float mouse_dt = 0, mouse_sum[2] = {}, mouse_rate[2] = {};
@@ -606,6 +624,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         }
         SDL_Event ev;
         bool pause = false;
+        clicked = false;
+        int ww = 1, wh = 1;
+        SDL_GetWindowSize(win, &ww, &wh);
+        const auto point = [&](int x, int y) { point_x = static_cast<float>(x) * kMenuW / static_cast<float>(ww), point_y = static_cast<float>(y) * kMenuH / static_cast<float>(wh); };
         float mouse_x = 0, mouse_y = 0;  // this frame's look motion (turrets when driving)
         bool toggle_view = false;        // V, or the profile's camera key: first / third person
         Camera& cam = game.cam;
@@ -622,7 +644,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10 && !ev.key.repeat && !play.empty()) grab = !grab;
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) grab = false;
             if (ev.type == SDL_MOUSEBUTTONDOWN && !play.empty() && shot.empty()) grab = true;
-            if (ev.type == SDL_MOUSEMOTION && (look || grab)) {
+            if (game.spawn.open) {  // the mouse points
+                if (ev.type == SDL_MOUSEMOTION) point(ev.motion.x, ev.motion.y);
+                if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) point(ev.button.x, ev.button.y), clicked = true;
+            } else if (ev.type == SDL_MOUSEMOTION && (look || grab)) {
                 // By the view math, mouse right with xrel > 0 turns right, which is what the maintainer sees on
                 // native Windows; through WSLg both axes arrive flipped, so they are flipped back there only.
                 // Turrets follow the same axes.
@@ -647,7 +672,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             start += away, next_at += next_at ? away : 0;
             last = SDL_GetPerformanceCounter(), look = false;
         }
-        SDL_SetRelativeMouseMode(look || grab ? SDL_TRUE : SDL_FALSE);
+        SDL_SetRelativeMouseMode((look || grab) && !game.spawn.open ? SDL_TRUE : SDL_FALSE);
         Uint64 now = SDL_GetPerformanceCounter();
         float dt = static_cast<float>(now - last) / static_cast<float>(SDL_GetPerformanceFrequency());
         last = now;
@@ -691,6 +716,16 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             for (int n = 0; n < 8; ++n)
                 if (pressed("c_piradio" + std::to_string(n + 1))) in.radio = n;
             in.fire = held("c_pifire"), in.alt_fire = held("c_pialtfire");
+            if (pressed("c_pimap")) game.big_map = !game.big_map;
+            const bool menu_key = controls.held("defaultgamecontrolmap", "c_giingamemenu", down);
+            if (menu_key && !std::exchange(was_held["c_giingamemenu"], menu_key) && opt.spawn_screen) game.spawn.open = !game.spawn.open;
+            was_held["c_giingamemenu"] = menu_key;
+            if (game.spawn.open || game.dead()) {  // the number keys choose the kit
+                if (in.select >= 0 && in.select < 5) game.spawn.kit = in.select;
+                in.select = in.seat = -1;
+            }
+            fire_held = game.spawn.open || (fire_held && in.fire);  // the click that closes the screen is no shot
+            if (fire_held) in.fire = in.alt_fire = false;
             const float t = static_cast<float>(SDL_GetTicks() - start) / 1000.0f;
             if (online) online->follow.step(online->view, online->link, game, in, t, dt);
             else game.step(t, dt, in);
@@ -749,7 +784,13 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         // shortcut: the .baf frame rate is a guess; --shot renders at t = 1 s so captures are repeatable.
         float seconds = live ? static_cast<float>(SDL_GetTicks() - start) / 1000.0f : 1.0f;
         renderer.draw(scene, cam, W, H, seconds, show_collision, projectiles, game.soldiers, game.effect_sprites(), game.effect_meshes());
-        if (has_font) renderer.hud(hud_layout(font, game.hud_info(), W, H), W, H, font.texture);
+        if (has_font) {
+            std::vector<HudQuad> panel;
+            if (spawn_screen && game.spawn.open) panel = spawn_screen->frame(game, point_x, point_y, clicked, seconds, W, H);
+            std::vector<HudQuad> quads = hud_layout(font, game.hud_info(), W, H);
+            quads.insert(quads.end(), panel.begin(), panel.end());
+            renderer.hud(quads, W, H, font.texture);
+        }
         if (!shot.empty() && (!online || static_cast<float>(SDL_GetTicks() - began) >= sim_seconds * 1000)) {
             renderer.save_ppm(shot, W, H);
             running = false;

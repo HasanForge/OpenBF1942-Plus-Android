@@ -68,6 +68,7 @@ struct GameOptions {
     bool server = false, bots = true;
     // The game of a client's window: it shows what a server shows (show()) and decides nothing but how its own soldier walks.
     bool client = false;
+    bool spawn_screen = false;  // the player chooses where to appear and with which kit, from the start (Game::spawn); false: at once, anywhere
     // The skirmish screen's sliders (1 easy .. 4 impossible) and percentage of bots, for the player's team 1 / 2, as the
     // Mac client's SingleplayerMenu::convertSinglePlayerSettings.
     void skirmish(int team, int skill, int ratio, int lives, int bots_percent);
@@ -266,6 +267,19 @@ public:
     void show(const Shown& s);
     int riding() const { return cur; }                   // the player's vehicle, an index as in vehicle_states(); -1 on foot
     bool dead() const { return player_dead; }
+    // The spawn screen (GameOptions::spawn_screen): what the player chose. Kept from one life to the next, as the original's.
+    struct Spawn {
+        bool open = false;           // on the screen: when dead, or asked for
+        bool chosen = false, lost = false;  // a group is chosen; the one that was is no longer the side's
+        int group = 0, kit = 1;
+    } spawn;
+    bool big_map = false;            // the map key
+    // The answer: a group, -1 anywhere (no screen), 0 wait. The first time the screen has to be closed (DONE), as there is
+    // no wave to give time for the kit; later the wave takes what is chosen by then.
+    int spawn_request() const { return !opt.spawn_screen ? -1 : spawn.chosen && (!spawn.open || player_life_) ? spawn.group : 0; }
+    std::string kit_word(int kit, const std::string& prop) const;  // of the player's side's kit: setKitIcon, setKitName, setKitActiveName
+    std::array<int, 5> kit_counts() const;                         // living team mates by kit
+    void give_up();                                                // the screen's suicide button
     std::array<float, 3> player_position() const;
     int take_radio() { return std::exchange(radio_sent_, 0); }  // the message the player sent since the last call; 0 none
     void hear_radio(int who, int number);                // from that player of the server's
@@ -643,6 +657,8 @@ private:
     size_t add_weapon_items(const std::string& weapon);    // appends a hand weapon's parts far below; returns the count
     void select(size_t i);
     void refill_loadout();
+    void equip_player(int kit);  // from own_armory_
+    bool was_dead_ = false;      // when the spawn screen last looked
     bool jump_held = false;
     bool fire_held = false;  // trigger held last step (fireOnce weapons)
     bool zoomed = false, alt_held_ = false;  // on foot: zoom toggled by the alternate trigger

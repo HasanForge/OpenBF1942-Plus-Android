@@ -223,6 +223,8 @@ struct Painter {
                 effect(n->obj("effect"), s);
             } else if (c == "PictureNode") {
                 picture(n->str("picture"), s);
+            } else if (c == "VariablePictureNode") {
+                picture(text(n->obj("first_part"), in) + text(n->obj("middle_part"), in) + text(n->obj("last_part"), in), s);
             } else if (c == "BfBinkNode") {  // the movie is not played: its still
                 picture(text(n->obj("background_picture"), in), s);
             } else if (c == "TextNode" || c == "BfTextNode") {

@@ -121,7 +121,7 @@ public:
     GameClient(std::string name, int team, OnLevel on_level) : name_(std::move(name)), team_(team), on_level_(std::move(on_level)) {}
 
     void receive(const Event& e);
-    void spawn(int kit);                          // asks to come back with that kit
+    void spawn(int kit, int group = -1);          // asks to come back with that kit at a spawn group: -1 one of its side's, 0 takes it back
     void say(int number, bool to_team);           // a radio message (Game::RadioLine)
     void send(Client& link, const Action& a);     // once per tick
 
@@ -172,7 +172,7 @@ private:
 // soldier walk at once, corrected by what the server says of each action.
 class Follower {
 public:
-    int kit = 1;                                   // to spawn with
+
     double off_sum = 0;                            // how far our own soldier was from where the server had it
     float worst = 0, worst_turn = 0;               // m, degrees
     size_t compared = 0;
@@ -182,6 +182,7 @@ private:
     struct Sent { int32_t number; std::array<float, 3> pos; float yaw, pitch; };  // as we were when it ended
     std::deque<Sent> sent_;
     GameInput held_;
+    int asked_group_ = 0, asked_kit_ = 0;          // the last spawn request
     float clock_ = 0, asked_ = -10, yaw_ = 0, pitch_ = 0;  // yaw_, pitch_: the view as the server has it
     float zoom_ = 1;  // what the server slows the next action's turn by: our zoom as of the last one
     uint32_t tick_ = 0;

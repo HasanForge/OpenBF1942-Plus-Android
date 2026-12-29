@@ -98,7 +98,7 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             if (tick == moving + 2 || tick == moving + 3) in.radio = 0;  // the first one's keys: F1, F1, "roger"
             if (s == sides.front() && level_of != levels && s->view.playing() && me != all.end()) {
                 shown.reset(), shown = window(me->second.team);
-                follow = {}, follow.kit = 0, level_of = levels;
+                follow = {}, shown->spawn.kit = 0, level_of = levels;
             }
             if (s == sides.front() && shown && level_of == levels) {
                 if (!dead && on_foot && tick < moving) shown->cam.yaw += 2 / 57.29578f;

@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Spawn point, kit and large map
+
+- The player chooses where to appear and with which kit, on the original's own screen: the kit panel is the subtree of `menu/InGame` drawn with the menu code, the map and its clicks follow the Mac client's `MenuMapNode` ([hud.md](../formats/hud.md#spawn-screen-and-large-map)). M shows the large map, Enter the screen at any time. The same on a server, whose spawn requests now carry the choice.
+- Every level of the three mods offers both sides a point, in conquest and, on the 65 with single player scripts, in a skirmish. `--shot`, `obf_sim` and `--drive` still appear at once.
+- Open: the score board, changing sides and giving up on a server; the first spawn's delay in the original.
+
 ## 2026-12-28 — Every seat sees its own vehicle
 
 - The maintainer, on a T-34's roof gun, saw no tank and a stray black frame: in first person we hid the whole outside and drew any cockpit inside within 3 m, here the gunner's sight below. Now a seat shows its own cockpit inside, and without one the vehicle's outside, as the original chooses ([vehicles.md](../formats/vehicles.md)). It also gave the landing craft and torpedo boats their helm, carriers their deck and rear gunners their tail; seats of 20 vehicles looked at.

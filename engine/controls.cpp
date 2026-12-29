@@ -74,9 +74,11 @@ const char* kDefaults =
 
 Controls::Controls() {
     parse(kDefaults);
-    for (auto& [name, m] : maps) {  // every map: use (E), camera (C), menu select / seat 1-9, radio F1-F8
+    maps["defaultgamecontrolmap"]["c_giingamemenu"].push_back({"enter", ""});
+    for (auto& [name, m] : maps) {  // every map: use (E), camera (C), map (M), menu select / seat 1-9, radio F1-F8
         m["c_piuse"].push_back({"e", ""});
         m["c_pitogglecameramode"].push_back({"c", ""});
+        m["c_pimap"].push_back({"m", ""});
         for (int i = 1; i <= 9; ++i) m["c_pimenuselect" + std::to_string(i)].push_back({std::to_string(i), ""});
         for (int i = 1; i <= 8; ++i) m["c_piradio" + std::to_string(i)].push_back({"f" + std::to_string(i), ""});
     }

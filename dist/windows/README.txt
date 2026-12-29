@@ -50,12 +50,13 @@ Playing together with our own window
    server.bat Berlin
    obf_mapview.exe "<game folder>" bf1942 --connect <server's IP>:14567
    Both need the game installed. --team 1 or 2 picks a side, --name yours;
-   while dead, 1-5 choose the kit.
+   where and as what you appear is chosen as in a skirmish.
 
 Controls (your game profile's keys are used when it has them)
   WASD move, mouse look and aim, left mouse fire, right mouse zoom,
   R reload, 1-9 weapons, G detonate explosive packs, shift walk,
-  E get in / out of a vehicle, 1-8 change seat, left ctrl crouch, Z prone,
+  M large map, Enter the screen to choose where to appear and the kit
+  (mouse or 1-5, then DONE), E get in / out of a vehicle, 1-8 change seat, left ctrl crouch, Z prone,
   space jump (falling: parachute), C or V first / third person, F1-F7 radio,
   F10 frees the mouse, Esc pauses and shows the menu
   (or quits, when started without it). Aircraft: W / S throttle, the mouse or

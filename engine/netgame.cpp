@@ -1046,8 +1046,12 @@ void GameClient::receive(const Event& e) {
     while (!unread_.empty() && sent_ - static_cast<int32_t>(unread_.size()) + 1 <= applied) unread_.pop_front();
 }
 
-void GameClient::spawn(int kit) {
-    // shortcut: one of our side's active groups, by the clock; the original server takes no kAnyGroup. Until the player picks on a map
+void GameClient::spawn(int kit, int at) {
+    if (at >= 0) {
+        events_.push(make(kSpawnRequest, {static_cast<uint32_t>(std::min(at, 255)), static_cast<uint32_t>(std::clamp(kit, 0, 4))}));
+        return;
+    }
+    // nobody chooses: one of our side's active groups, by the clock; the original server takes no kAnyGroup
     std::vector<int> ours;
     const auto me = players_.find(me_);
     if (const State* s = state(spawns_, Component::Spawns); s && me != players_.end() && con_) {
@@ -1219,8 +1223,9 @@ void Follower::step(GameClient& net, Client& link, Game& game, const GameInput& 
     if (next.select < 0) next.select = held_.select;
     if (next.seat < 0) next.seat = held_.seat;
     held_ = next;
-    if (game.dead() && in.select >= 0 && in.select < 5) kit = in.select;  // shortcut: the number keys stand in for the spawn screen
-    if (net.playing() && game.dead() && t - asked_ > 2) net.spawn(kit), asked_ = t;
+    if (const int at = game.spawn_request(), kit = game.spawn.kit;
+        net.playing() && game.dead() && (at != asked_group_ || kit != asked_kit_ || (at != 0 && t - asked_ > 2)))
+        net.spawn(kit, at), asked_ = t, asked_group_ = at, asked_kit_ = kit;
     game.step(t, dt, in);
     if (net.hits != hits_) hits_ = net.hits, game.mark_hit();
     for (const auto& [who, number] : std::exchange(net.radio, {})) game.hear_radio(who, number);
