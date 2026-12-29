@@ -424,7 +424,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                      "  a skirmish started there plays as <level> --play <team> --mode singleplayeraxis|singleplayerallied --skirmish ... (with --shot, the game's shot)\n"
                      "       obf_mapview <BF1942_DIR> <mod> --connect a.b.c.d:port [--name s] [--team 1|2] [--password p] [--kit 0-4] [--shot out.ppm [--sim s]] [--gles]   play on an obf_server; while dead, 1-5 choose the kit\n"
                      "       obf_mapview <BF1942_DIR> <mod> <level> [--shot out.ppm] [--cam x y z yaw pitch] [--mode conquest|ctf|tdm|coop|objectivemode|singleplayeraxis|singleplayerallied] [--skirmish skill ratio lives bots%%] [--score-limit n] [--time-limit min] [--maplist file] [--rounds n] [--soldier <template>] [--drive <vehicle>] [--play <team 1|2 or soldier>] [--kit 0-4] [--friendly-fire pct] [--max-players n] [--sim s] [--fire-ahead] [--collision] [--no-objects] [--gles]\n"
-                     "  right mouse: look, WASD/QE: move (or drive), shift: fast, C: collision meshes, esc: quit\n"
+                     "  right mouse: look, WASD/QE: move (or drive), shift: fast, C: collision meshes (driving: first / third person), esc: quit\n"
                      "  aircraft: W/S throttle (held), arrows or the mouse pitch (up = nose down) and roll, A/D rudder; the mouse aims turrets (right button held; with --play always)\n"
                      "  --shot with --drive: settles 2 s, drives 4 s (last 2 s steering right), prints the track;\n"
                      "  aircraft: 20 s take-off run, pulling up from 12 s to 16 s; the vehicle fires from 2 s (--fire-ahead: gun\n"
@@ -607,7 +607,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         SDL_Event ev;
         bool pause = false;
         float mouse_x = 0, mouse_y = 0;  // this frame's look motion (turrets when driving)
-        bool toggle_view = false;        // V: first / third person
+        bool toggle_view = false;        // V, or the profile's camera key: first / third person
         Camera& cam = game.cam;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) running = false, closed = true;
@@ -615,7 +615,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 if (menu) pause = true;
                 else running = false;
             }
-            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_c) show_collision = !show_collision;
+            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_c && !game.controls_camera()) show_collision = !show_collision;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_v && !ev.key.repeat) toggle_view = true;
             if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_RIGHT) look = true;
             if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_RIGHT) look = false;
@@ -685,7 +685,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 cam.pitch = std::clamp(cam.pitch - controls.axis(map, "c_pimouselooky", none, moved), -1.5f, 1.5f);
             }
             in.jump = held("c_piaction"), in.slow = held("c_piwalk"), in.use = pressed("c_piuse"), in.reload = held("c_pireload");
-            in.crouch = held("c_picrouch"), in.prone = pressed("c_pilie"), in.view = toggle_view;
+            in.crouch = held("c_picrouch"), in.prone = pressed("c_pilie"), in.view = pressed("c_pitogglecameramode") || toggle_view;
             for (int n = 0; n < 9; ++n)  // on foot a kit weapon, in a vehicle a seat (as the original's c_PIMenuSelect)
                 if (held("c_pimenuselect" + std::to_string(n + 1))) in.select = in.seat = n;
             for (int n = 0; n < 8; ++n)

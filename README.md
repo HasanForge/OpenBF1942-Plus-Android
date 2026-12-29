@@ -73,7 +73,7 @@ build/obf_sim "<BF1942_DIR>" bf1942 El_Alamein --play 2 --sim 600 # headless: 10
 |---|---|
 | Move, look | WASD, mouse (captured; F10 frees it), shift walks, space jumps (falling: opens the parachute) |
 | Weapons | left mouse fires, right mouse zooms, R reloads, 1–9 kit weapons, with explosive packs the right mouse button takes the detonator, fire sets them off; in a vehicle the right mouse button (or keypad 0) drops bombs or fires the coaxial gun |
-| Posture, view | left ctrl crouches, Z lies down, V first / third person |
+| Posture, view | left ctrl crouches, Z lies down, C or V first / third person |
 | Vehicles | E gets in / out, 1–8 change seat, WASD drives, mouse aims turrets |
 | Radio | F1–F7 opens a menu, then F1–F7 sends a message; F8 shows or hides the radio buttons |
 | Aircraft | W / S throttle, mouse or arrows pitch and roll, A / D rudder |

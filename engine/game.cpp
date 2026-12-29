@@ -2764,6 +2764,7 @@ void Game::step(float t, float dt, const GameInput& in) {
     move_f = move_r = 0;
     if (in.use && !opt.client) get_in_out();
     radio(in.radio);
+    if (in.view && cur >= 0) gunner_view = !gunner_view;  // --drive has no player
     if (player >= 0) {
         if (cur < 0 && !player_dead)
             hand_dev.update(hand, posture, in.forward != 0, in.right != 0, !phys.character_on_ground(player), dt * 30);
@@ -2772,8 +2773,7 @@ void Game::step(float t, float dt, const GameInput& in) {
             select(next != slot || in.select < 0 ? next : slot_of(loadout, in.select));
         }
         if (in.prone) lying = !lying;
-        if (in.view && cur >= 0) gunner_view = !gunner_view;
-        else if (in.view && fp_parts) first_person = !first_person;
+        if (in.view && cur < 0 && fp_parts) first_person = !first_person;
         // Space pressed while falling opens the parachute (shortcut: the original's key and opening rules unread).
         if (in.jump && !jump_held && cur < 0 && !player_dead && !phys.character_on_ground(player) && chute_k > 0) phys.open_parachute(player, chute_k);
         jump_held = in.jump;

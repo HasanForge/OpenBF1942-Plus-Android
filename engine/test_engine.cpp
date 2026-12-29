@@ -1301,6 +1301,9 @@ int main() {
         assert(c.axis("airplayerinputcontrolmap", "c_piroll", down, motion) == 0.4f && c.axis("airplayerinputcontrolmap", "c_pipitch", down, motion) == -0.3f);
         assert(c.axis("airplayerinputcontrolmap", "c_pipitch", down) == 0 && c.axis("defaultplayerinputcontrolmap", "c_pimouselooky", down, motion) == 0.3f);
         assert(std::fabs(c.scale("airplayerinputcontrolmap") - 3.85f) < 1e-5f && std::fabs(c.scale("defaultplayerinputcontrolmap") - 1.35f) < 1e-5f);
+        keys["c"] = true;  // the camera key, on foot and driving
+        assert(c.held("defaultplayerinputcontrolmap", "c_pitogglecameramode", down) && c.held("landseaplayerinputcontrolmap", "c_pitogglecameramode", down));
+        keys["c"] = false;
         keys["arrowup"] = true;
         assert(c.axis("airplayerinputcontrolmap", "c_pipitch", down, motion) == 1);
         keys["arrowup"] = false;

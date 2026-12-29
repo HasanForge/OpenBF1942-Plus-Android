@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — The profile's camera key changes the view
+
+- C, the retail profiles' camera key (`c_PIToggleCameraMode`), drew our red collision meshes over the vehicle instead of changing the view: the binding was not read. It now does what V does; the collision meshes keep C in the free camera only (`--collision` anywhere). The view key also works with `--drive`, which has no soldier.
+- Seen from outside, twelve vehicles are drawn whole. Open: the original's vehicle cameras also have a front view and modes on F9–F12, and its soldier camera has no third person (Mac client `CameraTemplate`, `SoldierCamera`); ours has two views everywhere.
+
 ## 2026-12-28 — Esc pauses a skirmish behind the menu
 
 - Esc in a game started from the menu ended it. It now opens the menu over the game, which stands still and silent until Esc again, as the original does in single player; END CURRENT GAME, QUIT and starting another skirmish ask first with the menu files' own questions ([meme.md](../formats/meme.md#drawing-the-menus-c-engine)).

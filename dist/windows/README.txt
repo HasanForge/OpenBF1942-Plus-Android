@@ -56,7 +56,7 @@ Controls (your game profile's keys are used when it has them)
   WASD move, mouse look and aim, left mouse fire, right mouse zoom,
   R reload, 1-9 weapons, G detonate explosive packs, shift walk,
   E get in / out of a vehicle, 1-8 change seat, left ctrl crouch, Z prone,
-  space jump (falling: parachute), V first / third person, F1-F7 radio,
+  space jump (falling: parachute), C or V first / third person, F1-F7 radio,
   F10 frees the mouse, Esc pauses and shows the menu
   (or quits, when started without it). Aircraft: W / S throttle, the mouse or
   the arrows pitch and roll, A / D rudder.
