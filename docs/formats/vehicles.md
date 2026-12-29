@@ -129,7 +129,7 @@ The laws are the Mac client's (`PhysicsEngine::updatePhysics`, `PhysicsWing::upd
 | Direction | a positive pitch rotation raises the trailing edge, so it pushes down: `c_PIRoll` +1 rolls right, `c_PIYaw` +1 turns right, `c_PIPitch` +1 lowers the nose (stick forward) |
 | Wheels | hold back 1.5 m/s² (fitted, below), no brakes |
 | Centre of mass | at the model origin (ours) |
-| `LandingGear` | its springs are wheels as on cars; goes up and down by height and engine state |
+| `LandingGear` | its springs are wheels as on cars; goes up and down by height and engine state ([sound.md](sound.md)). Every leg and hatch turns from 0 to its limit that is not 0 (`setMinRotation` or `setMaxRotation`; each of the 40-odd parts has one an axis) at `setMaxSpeed` degrees a second, each axis on its own; `setAcceleration`, under half a second for most, is not used, and collision stays with the gear down. No retail one has a networkable info: a client works it out from the engine state it is sent |
 
 **Checked** on an original server with our client's Spitfire at El Alamein: these laws with 1.5 m/s² of wheel drag follow its 15 s take-off run within 0.4 m/s. The same inputs on ours: 26, 34, 40, 44 m/s where the original had 30, 36, 41, 44, two seconds apart. Not checked: other aircraft, turns, stalls. In water an aircraft has a [boat's](#boats-implemented-partly-verified) drag and lift, and its engine stops. Not done: `rememberExcessInput`.
 
@@ -192,7 +192,7 @@ Sweep in deep water, all 17 ships of bf1942: upright, without drift; big ships a
 
 Track speed: the Mac client (`AnimatedBundle::updateAnimations`) adds speed × the side's track speed in m/s (engine state × gear ratio, see the gearbox) at every picture, so its tracks run faster at a higher frame rate; our 60 a second is an assumption. At that rate the links slip: staying put on the ground would take about 170–320 a second by the meshes' u per metre. The sign is read from the meshes: on the ground side u grows forwards where the speed is negative (Sherman, Panzer IV, Hanomag) and backwards where it is positive (T34), so the offset is taken away from u. Ours follows the ground, not the engine: a tank held by a wall does not spin its tracks.
 
-Not moved: `Engine` rotation (a car's wheels hang under it), `AnimatedBundle` skeletons (track sag, hand IK), `LandingGear` retraction, ships' `FloatingBundle` pitch input.
+Not moved: `Engine` rotation (a car's wheels hang under it), `AnimatedBundle` skeletons (track sag, hand IK), ships' `FloatingBundle` pitch input.
 
 ## Soldiers on foot (implemented, unverified)
 
@@ -263,5 +263,5 @@ Settling sweep, all 78 levels, 1,546 parked vehicles, 5 s: none tipped; 103 only
 
 - The rate of the client's engine update (our two fitted constants stand in for it), the jumps at each gear change (why 5 → 10 m/s is still slow), the per-side track drive; the advanced drag; the 55000 engine speed.
 - `c_PGFRollGrip` vs `c_PGFEngineGrip`, combined with `materialFriction`.
-- Wings: `rememberExcessInput`; landing gear retraction.
+- Wings: `rememberExcessInput`.
 - Boats: amphibians' and gunboats' centre of mass and inertia; submarine diving (`FloatingBundle` with `setInputToPitch`); the unused float settings.

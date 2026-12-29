@@ -737,18 +737,21 @@ void Game::landing_gear(float dt) {
                 auto it = ts.find(lower(n));
                 if (it == ts.end() || depth > 12) return false;
                 if (lower(it->second.type) == "landinggear") {
-                    float rot[3] = {}, speed[3] = {};
+                    float up[3] = {}, down[3] = {}, speed[3] = {};
                     for (auto& [k, a] : it->second.props) {
                         float x = a.empty() ? 0.0f : static_cast<float>(std::atof(a[0].c_str()));
                         if (k == "setgeardownheight") gear.down_height = x;
                         else if (k == "setgearupheight") gear.up_height = x;
                         else if (k == "setgeardownengineinput") gear.down_input = x;
                         else if (k == "setgearupengineinput") gear.up_input = x;
-                        else if (k == "setmaxrotation" && !a.empty()) parse_vec3(a[0], rot);
+                        else if (k == "setmaxrotation" && !a.empty()) parse_vec3(a[0], up);
+                        else if (k == "setminrotation" && !a.empty()) parse_vec3(a[0], down);
                         else if (k == "setmaxspeed" && !a.empty()) parse_vec3(a[0], speed);
                     }
+                    float travel = 0;
                     for (int i = 0; i < 3; ++i)
-                        if (rot[i] != 0 && speed[i] != 0) gear.travel = std::fabs(rot[i] / speed[i]);
+                        if (speed[i] != 0) travel = std::max(travel, (std::fabs(up[i]) + std::fabs(down[i])) / std::fabs(speed[i]));
+                    if (travel > 0) gear.travel = travel;
                     return gear.has = true;
                 }
                 for (auto& [k, a] : it->second.props)
@@ -771,7 +774,9 @@ void Game::landing_gear(float dt) {
         bool down = v.gear_down;
         if (alt < gear.down_height && rpm <= gear.down_input) down = true;
         if (alt > gear.up_height && rpm >= gear.up_input) down = false;
-        if (down != v.gear_down) v.gear_down = down, v.gear_moving = gear.travel;
+        if (down == v.gear_down) continue;
+        v.gear_down = down, v.gear_moving = gear.travel;
+        phys.set_gear(v.id, !down);
     }
 }
 

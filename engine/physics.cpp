@@ -160,7 +160,7 @@ struct Walker {
         if (prop) def.joints[key].propeller = true;
         if (type == "spring") def.joints[key].wheel = static_cast<int>(def.wheels.size());
         if (type == "wing") def.joints[key].wing = static_cast<int>(def.wings.size());
-        if (type == "rotationalbundle") {
+        if (type == "rotationalbundle" || type == "landinggear") {
             JointDef j;
             float acc[3] = {};
             for (auto& [k, a] : t->props) {
@@ -175,6 +175,8 @@ struct Walker {
                 else if (k == "setautomaticreset") j.reset = num(a) != 0;
             }
             for (int i = 0; i < 3; ++i) j.sign[i] = acc[i] < 0 ? -1.0f : 1.0f;
+            if (type == "landinggear")  // up is the one limit that is not 0, whatever the signs of speed and acceleration (the Corsair's)
+                for (int i = 0; i < 3; ++i) j.input[i] = JointDef::Gear, j.sign[i] = j.mx[i] != 0 ? 1.0f : -1.0f, j.speed[i] = std::fabs(j.speed[i]);
             j.seat = seat;
             if (j.input[0] || j.input[1] || j.input[2]) def.joints[key] = j;
         }
@@ -532,6 +534,7 @@ struct Physics::Impl {
         VehicleDef def;
         BodyID id;
         float throttle = 0, steer = 0, pitch = 0, roll = 0, prop_angle = 0;
+        float gear = 0;  // landing gear: 1 going up or up, -1 down, 0 left as it is
         float turn = 0;  // tracked: the yaw rate its tracks turn it at now, rad/s
         std::vector<std::array<float, 2>> looks;  // per seat: c_PIMouseLookX / Y
         std::vector<float> wheel_steer, deflection;
@@ -818,7 +821,7 @@ void Physics::reset_vehicle(int vehicle, const Mat4& world) {
     BodyInterface& bi = p_->sys.GetBodyInterface();
     bi.SetPositionAndRotation(v.id, RVec3(world.m[12], world.m[13], world.m[14]), rot, v.def.fixed ? EActivation::DontActivate : EActivation::Activate);
     if (!v.def.fixed) bi.SetLinearAndAngularVelocity(v.id, Vec3::sZero(), Vec3::sZero());
-    v.throttle = v.steer = v.pitch = v.roll = v.turn = 0, v.engine = {};
+    v.throttle = v.steer = v.pitch = v.roll = v.turn = v.gear = 0, v.engine = {};
     for (auto& l : v.looks) l = {0, 0};
     std::fill(v.wheel_steer.begin(), v.wheel_steer.end(), 0.0f), std::fill(v.deflection.begin(), v.deflection.end(), 0.0f);
     std::fill(v.swing.begin(), v.swing.end(), 0.0f), v.props.assign(v.props.size(), {});
@@ -829,6 +832,12 @@ void Physics::drive(int vehicle, float throttle, float yaw, float pitch, float r
     auto& v = p_->vehicles.at(static_cast<size_t>(vehicle));
     v.throttle = std::clamp(throttle, -1.0f, 1.0f), v.steer = std::clamp(yaw, -1.0f, 1.0f);
     v.pitch = std::clamp(pitch, -1.0f, 1.0f), v.roll = std::clamp(roll, -1.0f, 1.0f);
+}
+
+void Physics::set_gear(int vehicle, bool up) { p_->vehicles.at(static_cast<size_t>(vehicle)).gear = up ? 1.0f : -1.0f; }
+
+void Physics::set_propellers(int vehicle, const EngineState& e) {
+    for (EngineState& p : p_->vehicles.at(static_cast<size_t>(vehicle)).props) p.input = e.input, p.state = e.state;
 }
 
 void Physics::set_velocity(int vehicle, float x, float y, float z) {
@@ -1173,6 +1182,7 @@ void Physics::Impl::animate(Vehicle& v) {
                 case JointDef::Roll: in = v.roll; break;
                 case JointDef::Yaw: in = v.steer; break;
                 case JointDef::Throttle: in = v.throttle; break;
+                case JointDef::Gear: in = v.gear; break;
                 case JointDef::LookX: in = static_cast<size_t>(j.seat) < v.looks.size() ? v.looks[static_cast<size_t>(j.seat)][0] : 0.0f; break;
                 case JointDef::LookY: in = static_cast<size_t>(j.seat) < v.looks.size() ? v.looks[static_cast<size_t>(j.seat)][1] : 0.0f; break;
             }

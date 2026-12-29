@@ -1114,6 +1114,7 @@ std::map<uint16_t, VehicleState> GameClient::vehicles() const {
                 const State& x = i->second.o.states[k];
                 if (c.kind == Component::Bundle)
                     for (const std::string& part : c.parts) v.angles[{i->first - id, part}] = {x.f[0] * 180, x.f[1] * 180, x.f[2] * 180};
+                if (c.kind == Component::Engine) v.engine.input = x.f[4] / 0.8f, v.engine.state = x.f[7] / 0.8f;
                 if (c.kind == Component::Firearm)
                     for (const std::string& part : c.parts) v.ammo[{i->first - id, part}] = {x.n[0], x.n[1]};
                 if (k == 0) v.seats.push_back(c.parts.empty() ? "" : c.parts[0]);

@@ -1240,6 +1240,25 @@ int main() {
         const VehicleDef ship = vehicle_def(con, vfs, "Ship");
         assert(ship.seats.size() == 2 && ship.seats[0].guns.size() == 3 && ship.seats[1].guns.size() == 1);
         assert(ship.seats[0].guns[1].alt && ship.seats[0].guns[2].nth == 1 && ship.seats[1].guns[0].nth == 2);
+        // Landing gear turns to its limit that is not 0 and back, each axis at its own speed, whatever that speed's sign
+        const std::string lg = "ObjectTemplate.create LandingGear Left\nObjectTemplate.setMinRotation -20/0/-80\nObjectTemplate.setMaxSpeed 10/0/40\n"
+                               "ObjectTemplate.create LandingGear Right\nObjectTemplate.setMinRotation 0/0/-90\nObjectTemplate.setMaxSpeed 0/0/-30\nObjectTemplate.setAcceleration 0/0/75\n"
+                               "ObjectTemplate.create PlayerControlObject Plane\nObjectTemplate.addTemplate Left\nObjectTemplate.addTemplate Right\n"
+                               "ObjectTemplate.addTemplate Hull\nObjectTemplate.addTemplate Hull\nObjectTemplate.setPosition 0/1/1\n";
+        vfs.add("lg.con", std::vector<uint8_t>(lg.begin(), lg.end()));
+        con.run("lg.con");
+        Heightmap flat;
+        flat.n = 17, flat.h.assign(17 * 17, 0);
+        Physics air(flat, 64);
+        const int plane = air.add_vehicle(vehicle_def(con, vfs, "Plane"), translate(30, 5, 30));
+        const auto run = [&](float s) { for (int i = 0; i < static_cast<int>(s * 60); ++i) air.step(1 / 60.0f); };
+        const auto leg = [&](const char* n) { return air.part_angles(plane).at({0, n}); };
+        run(1), air.set_gear(plane, true), run(1);
+        assert(std::fabs(leg("left")[0] + 10) < 1 && std::fabs(leg("left")[2] + 40) < 1.5f && std::fabs(leg("right")[2] + 30) < 1);
+        run(3);
+        assert(leg("left")[0] == -20 && leg("left")[2] == -80 && leg("right")[2] == -90 && leg("right")[0] == 0);
+        air.set_gear(plane, false), run(4);
+        assert(leg("left")[2] == 0 && leg("right")[2] == 0);
     }
 
     // Strategic AI: areas (corner and centre), side, a control point linked by the ControlPoint type, a strategy

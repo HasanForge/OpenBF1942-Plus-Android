@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-28 — Aircraft raise their landing gear
+
+- From the maintainer's play test. When the gear goes up was already known, for its sound; now its legs, wheels and hatches turn too ([vehicles.md](../formats/vehicles.md)).
+- The original does not send the gear: each client works it out from the engine state, which our client now reads (other people's aircraft sounded idle on a server).
+- Open: a belly landing still rolls on the wheels; not tried with the original client.
+
 ## 2026-12-28 — Scoreboard
 
 - Tab held shows the original's scoreboard, as do the spawn screen's SCORE BOARD button and the round's end ([hud.md](../formats/hud.md#scoreboard)). Every player has a score, kills and deaths now, over the network too; the server had been sending kills where the score goes.

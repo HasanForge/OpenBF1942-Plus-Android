@@ -60,7 +60,7 @@ struct FloatDef {
 // A moving part, drawn through build_object's JointFn. Generic joints follow an input per axis (yaw, pitch, roll):
 // absolute inputs drive towards min/max, mouse-look inputs move at setMaxSpeed and stop at the limits.
 struct JointDef {
-    enum Input { None, Pitch, Roll, Yaw, Throttle, LookX, LookY };
+    enum Input { None, Pitch, Roll, Yaw, Throttle, LookX, LookY, Gear };  // Gear: a LandingGear part, moved by set_gear
     Input input[3] = {None, None, None};
     float mn[3] = {}, mx[3] = {}, speed[3] = {}, sign[3] = {1, 1, 1};
     bool reset = false;
@@ -199,6 +199,8 @@ public:
     // Inputs in [-1, 1], named after Refractor's c_PI*: yaw +1 = right (cars steer, tanks turn, rudders); roll +1 = right
     // wing down; pitch +1 = nose down (stick forward).
     void drive(int vehicle, float throttle, float yaw, float pitch = 0, float roll = 0);
+    void set_gear(int vehicle, bool up);  // an aircraft's landing gear and its hatches (drawing) go there at their own speeds
+    void set_propellers(int vehicle, const EngineState& e);  // as a server has them: input and state
     void reset_vehicle(int vehicle, const Mat4& world);  // back at `world`, at rest, controls and parts reset
     void set_velocity(int vehicle, float x, float y, float z);
     // Networked play. spin: rad/s, world. part_angles: yaw, pitch, roll in
