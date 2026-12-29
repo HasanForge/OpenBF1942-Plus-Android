@@ -212,6 +212,7 @@ void Con::load_level(const std::string& level, const std::string& mode) {
     run(file, {"host"});
     run(level_dir + "/staticobjects.con");
     run("bf1942/game/materialmanagersettings.con");  // damage tables
+    run("bf1942/game/scoremanagersettings" + std::string(this->mode == "ctf" || this->mode == "tdm" ? this->mode : "") + ".con");
 }
 
 }  // namespace obf

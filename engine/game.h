@@ -105,6 +105,15 @@ struct GameInput {
     int number = -1;        // of the client's action, which its shots' spread goes by; -1 none
 };
 
+struct Tally { int score = 0, kills = 0, deaths = 0; };  // a player's; kills: of the enemy
+// A line of the scoreboard
+struct ScoreRow {
+    std::string name;
+    int team = 0, kit = 0, ping = 0;
+    Tally tally;
+    bool person = false, dead = false, me = false;
+};
+
 // Networked play: what a server's game shows of a soldier and of a vehicle (engine/netgame.* carries them).
 struct SoldierState {
     int life = 0;              // rises at each spawn; 0: has not spawned yet
@@ -118,7 +127,8 @@ struct SoldierState {
     std::string weapon;        // in hand
     int rounds = -1, mags = -1;  // of that weapon, the loaded magazine among them; -1: no limit
     bool parachute = false;
-    int kills = 0, deaths = 0;   // kills: less those of its own team
+    Tally tally;
+    int ping = 0;                // ms; from the server only
     float spawn_in = 0;          // dead: seconds to the next spawn wave
     int spawn_group = 0;         // dead: where it asked to come back
     int killer = -1;             // dead: who killed it (index), with what (template); -1: nobody
@@ -200,6 +210,7 @@ struct Shown {
     std::map<uint16_t, VehicleState> vehicles;
     std::vector<int> flags;    // the owners
     float tickets[3] = {};
+    int score[3] = {};
     bool over = false;         // the round
 };
 
@@ -278,6 +289,7 @@ public:
     // no wave to give time for the kit; later the wave takes what is chosen by then.
     int spawn_request() const { return !opt.spawn_screen ? -1 : spawn.chosen && (!spawn.open || player_life_) ? spawn.group : 0; }
     std::string kit_word(int kit, const std::string& prop) const;  // of the player's side's kit: setKitIcon, setKitName, setKitActiveName
+    std::vector<ScoreRow> scores() const;                          // everyone, the best first
     std::array<int, 5> kit_counts() const;                         // living team mates by kit
     void give_up();                                                // the screen's suicide button
     std::array<float, 3> player_position() const;
@@ -494,7 +506,10 @@ private:
         size_t waypoint = 0;
         int path_goal = -1;       // flag index the path leads to
         float replan_at = 0;
-        int life = 0, kills = 0, deaths = 0;
+        int life = 0;
+        Tally tally;
+        int ping = 0;
+        bool person = false;       // a client's game: not one of the server's bots (human is set for all)
         // Someone plays it: driven by the input that came over the network. Its weapons; the one in hand is `weapon`.
         int spawn_group = 0;       // chosen on the spawn screen
         bool human = false, wants_spawn = false, fire_held = false, jump_held = false, lying = false;
@@ -565,7 +580,16 @@ private:
     // Respawn waves (the dedicated server's gameStatusPlaying, game.serverSpawnTime 20 / serverSpawnDelay 3, the retail
     // ServerSettings): the dead come back at the first wave, every 20 s from the start, at least 3 s after dying.
     static float next_wave(float died) { return std::ceil((died + 3) / 20) * 20; }
-    void player_dies(int killer = 0);
+    struct Killer {
+        std::string name, weapon;  // the shooter's name, its weapon's (or vehicle's) template name
+        int team = 0;
+        int who = -1;  // a bot's index; -1 the player, or nobody when there is no name
+    };
+    Tally own_tally_;
+    int own_ping_ = 0;
+    void player_dies(int tag = 0, const Killer* k = nullptr);  // tag: the side of who did it, 0 nobody
+    void score_death(Tally& victim, int victim_team, const Killer* k);
+    Tally* tally_of(int who) { return who < 0 ? &own_tally_ : &bots[static_cast<size_t>(who)].tally; }
     void apply_hits();
     void think(float t, float step);
     void demo_play(float sim_seconds);
@@ -696,11 +720,6 @@ private:
     bool player_dead = false;
     float player_died_at = 0, player_died[3] = {};  // when and where, for the camera and the body
     std::vector<std::pair<float, HudInfo::FeedLine>> feed;  // (game time, line): kills, captures, destroyed vehicles
-    struct Killer {
-        std::string name, weapon;  // the shooter's name, its weapon's (or vehicle's) template name
-        int team = 0;
-        int who = -1;  // a bot's index
-    };
     std::map<int, Killer> killers_;  // shot id -> who fired it
     std::map<int, std::pair<std::vector<std::string>, std::vector<std::string>>> names_;  // team -> first, second names
     std::string bot_name(int tm);

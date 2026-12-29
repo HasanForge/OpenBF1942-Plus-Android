@@ -364,7 +364,7 @@ struct Online {
     net::Client link;
     std::unique_ptr<Vfs> vfs;  // the scripts the network layer goes by, apart from the window's
     std::unique_ptr<Con> con;
-    std::string level, mode;
+    std::string level, mode, address;
     int round = 0;             // counts the levels the server began
     net::GameClient view;
     net::Follower follow;
@@ -377,7 +377,7 @@ struct Online {
               con->load_level(l, m);
               level = l, mode = m, ++round;
               return con.get();
-          }) {}
+          }) { address = to; }
     ~Online() {
         link.disconnect();
         pump(socket, link, clock());
@@ -605,6 +605,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     if (!controls.load(argv[1], argv[2]) && !controls.load(argv[1], "bf1942")) std::printf("controls: default keys\n");
     std::map<std::string, bool> was_held;  // inputs that act once per press
     float point_x = -1, point_y = -1;  // the mouse on the spawn screen, in its 800 x 600 layout
+    bool show_scores = false;  // the scoreboard key is down
     bool clicked = false, fire_held = false;  // there: the button went down this frame; and is still down from there
     bool running = true, look = false, grab = shot.empty() && !play.empty();
     Uint64 last = SDL_GetPerformanceCounter();
@@ -718,6 +719,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 if (pressed("c_piradio" + std::to_string(n + 1))) in.radio = n;
             in.fire = held("c_pifire"), in.alt_fire = held("c_pialtfire");
             if (pressed("c_pimap")) game.big_map = !game.big_map;
+            show_scores = held("c_pishowscoreboard") || controls.held("defaultgamecontrolmap", "c_gishowscoreboard", down);
             const bool menu_key = controls.held("defaultgamecontrolmap", "c_giingamemenu", down);
             if (menu_key && !std::exchange(was_held["c_giingamemenu"], menu_key) && opt.spawn_screen) game.spawn.open = !game.spawn.open;
             was_held["c_giingamemenu"] = menu_key;
@@ -787,8 +789,17 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         renderer.draw(scene, cam, W, H, seconds, show_collision, projectiles, game.soldiers, game.effect_sprites(), game.effect_meshes());
         if (has_font) {
             std::vector<HudQuad> panel;
-            if (spawn_screen && game.spawn.open) panel = spawn_screen->frame(game, point_x, point_y, clicked, seconds, W, H);
-            std::vector<HudQuad> quads = hud_layout(font, game.hud_info(), W, H);
+            HudInfo hud = game.hud_info();
+            if (spawn_screen) {
+                spawn_screen->board = spawn_screen->board && game.spawn.open;
+                if (show_scores || hud.winner || spawn_screen->board) {
+                    hud.big_map = hud.big_map && show_scores && !hud.spawn_open;
+                    std::string name = argv[3];
+                    std::replace(name.begin(), name.end(), '_', ' ');
+                    panel = spawn_screen->scores(game, {name, online ? online->view.server_name : "", online ? online->address : ""}, point_x, point_y, clicked, seconds, W, H);
+                } else if (game.spawn.open) panel = spawn_screen->frame(game, point_x, point_y, clicked, seconds, W, H);
+            }
+            std::vector<HudQuad> quads = hud_layout(font, hud, W, H);
             quads.insert(quads.end(), panel.begin(), panel.end());
             renderer.hud(quads, W, H, font.texture);
         }

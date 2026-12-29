@@ -37,8 +37,8 @@ uint32_t used(const Component& c) {
         case Component::Firearm: return 0x3;
         case Component::Kit: return 0xe;
         case Component::ControlPoint: return 0x3;
-        case Component::Player: return 1u << 1 | 1u << 3 | 1u << 11 | 1u << 13 | 1u << 23;
-        case Component::Score: return 1u << 8 | 1u << 9 | 1u << 19 | 1u << 20;
+        case Component::Player: return 1u << 1 | 1u << 3 | 1u << 4 | 1u << 11 | 1u << 13 | 1u << 16 | 1u << 23;
+        case Component::Score: return 0x3 | 1u << 8 | 1u << 9 | 0x3u << 11 | 1u << 19 | 1u << 20;
         case Component::Spawns: return c.a >= 32 ? 0xffffffffu : (1u << std::max(c.a, 0)) - 1;
         case Component::Camera: return 0x3;
         case Component::Projectile: return 0xf7;
@@ -704,7 +704,7 @@ void GameServer::update() {
             if (s.item) broadcast(make(kSetVehicle, {n, s.item}));
         }
         State& p = things_.at(player_net(who)).o.states[0];
-        p.flag = true, p.n[1] = b.spawn_group, p.n[3] = std::min(b.deaths, 255), p.n[11] = b.kills, p.n[13] = static_cast<int>(std::ceil(b.spawn_in)), p.n[23] = b.kit;
+        p.flag = true, p.n[1] = b.spawn_group, p.n[3] = std::min(b.tally.deaths, 255), p.n[4] = std::min(b.tally.kills, 255), p.n[11] = std::clamp(b.tally.score, -32768, 32767), p.n[13] = static_cast<int>(std::ceil(b.spawn_in)), p.n[23] = b.kit;
         State& cam = things_.at(player_camera(who)).o.states[0];
         if (s.soldier) cam.position = {b.pos[0], b.pos[1] + 2, b.pos[2]}, cam.rotation = to_quat(rotation_ypr(b.yaw, 0, 0));  // else where it waits
         if (!s.soldier) continue;
@@ -749,6 +749,9 @@ void GameServer::update() {
     for (const auto& [i, id] : flags_)
         if (id) set(things_.at(id), Component::ControlPoint, [&](const Component&, State& s) { s.n[0] = q.flags[static_cast<size_t>(i)].team, s.n[1] = 1; });
     State& score = things_.at(kScoreId).o.states[0];
+    for (size_t i : {0, 1, 11, 12}) score.n[i] = 0;
+    for (const SoldierState& b : soldiers)
+        if (b.team == 1 || b.team == 2) score.n[b.team == 1 ? 0 : 11] += b.tally.deaths, score.n[b.team == 1 ? 1 : 12] += b.tally.kills;
     for (size_t t = 1; t <= 2; ++t) score.n[8 + 11 * (t - 1)] = q.score[t], score.n[9 + 11 * (t - 1)] = static_cast<int>(std::ceil(q.tickets[t]));
     const auto at = game_->spawn_groups();
     int bit = 0;
@@ -770,6 +773,9 @@ void GameServer::send(Server& link) {
     ++tick_;
     update();
     if (tick_ % 300 == 0) broadcast(make(kTimerSync, {static_cast<uint32_t>(game_->rules().time_limit), tick_ / 30}));
+    for (const Link& l : link.links())
+        for (const Peer& p : peers_)
+            if (p.link == l.id && p.who >= 0) things_.at(player_net(p.who)).o.states[0].n[16] = std::clamp(l.rtt, 0, 1023);
     const std::vector<SoldierState> soldiers = game_->soldier_states();
     for (Peer& p : peers_) send(link, p, soldiers);
 }
@@ -1122,7 +1128,7 @@ std::map<int, SoldierState> GameClient::soldiers() const {
     for (const auto& [n, p] : players_) {
         SoldierState b;
         b.name = p.name, b.team = p.team, b.human = p.human;
-        if (const State* s = state(p.net, Component::Player)) b.deaths = s->n[3], b.kills = s->n[11], b.spawn_in = static_cast<float>(s->n[13]), b.kit = s->n[23];
+        if (const State* s = state(p.net, Component::Player)) b.tally = {s->n[11], s->n[4], s->n[3]}, b.ping = s->n[16], b.spawn_in = static_cast<float>(s->n[13]), b.kit = s->n[23];
         if (const State* s = state(p.soldier, Component::Soldier)) {
             b.life = p.soldier, b.tmpl = things_.at(p.soldier).tmpl, b.dead = p.controls == p.camera || s->n[7] <= 0;
             std::copy(s->position.begin(), s->position.end(), b.pos), b.pos[1] -= kAboveFeet, std::copy(s->velocity.begin(), s->velocity.end(), b.vel);
@@ -1173,6 +1179,7 @@ Shown GameClient::shown() const {
     Shown s;
     s.me = me_, s.soldiers = soldiers(), s.vehicles = vehicles(), s.flags = flag_teams(), s.over = winner != 0;
     for (int t = 1; t <= 2; ++t) s.tickets[t] = tickets(t);
+    if (const State* q = state(score_, Component::Score)) s.score[1] = q->n[8], s.score[2] = q->n[19];
     return s;
 }
 

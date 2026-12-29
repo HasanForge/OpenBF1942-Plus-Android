@@ -174,7 +174,7 @@ int Game::add_human(const std::string& name, int tm, int place) {
         phys.kill_character(b.ch);
         b.dead = true;
     }
-    b.human = true, b.wants_spawn = false, b.name = name, b.in = {}, b.died_at = now, b.kills = b.deaths = 0, b.want_veh = -1;
+    b.human = true, b.wants_spawn = false, b.name = name, b.in = {}, b.died_at = now, b.tally = {}, b.want_veh = -1;
     return best;
 }
 
@@ -186,7 +186,7 @@ void Game::remove_human(int who) {
         phys.kill_character(b.ch);
         b.dead = true;
     }
-    b.human = false, b.died_at = now, b.name = bot_name(b.team), b.kills = b.deaths = 0, b.move_f = b.move_r = 0;
+    b.human = false, b.died_at = now, b.name = bot_name(b.team), b.tally = {}, b.move_f = b.move_r = 0;
     equip(b);
 }
 
@@ -242,7 +242,7 @@ std::vector<SoldierState> Game::soldier_states() const {
     for (const Bot& b : bots) {
         SoldierState s;
         s.life = b.life, s.human = b.human, s.dead = b.dead, s.team = b.team, s.kit = b.kit, s.tmpl = b.tmpl, s.name = b.name;
-        s.yaw = b.yaw, s.pitch = b.pitch, s.hp = std::max(0.0f, b.hp), s.veh = b.veh, s.seat = b.vseat, s.kills = b.kills, s.deaths = b.deaths;
+        s.yaw = b.yaw, s.pitch = b.pitch, s.hp = std::max(0.0f, b.hp), s.veh = b.veh, s.seat = b.vseat, s.tally = b.tally;
         std::copy(b.pos, b.pos + 3, s.pos);
         if (!b.dead && b.veh < 0) {
             phys.character_position(b.ch, s.pos), phys.character_velocity(b.ch, s.vel);
@@ -382,7 +382,7 @@ void Game::show(const Shown& s) {
         if (veh >= 0) vehicles[static_cast<size_t>(veh)].seats[static_cast<size_t>(at)].who = static_cast<int>(i->second);
     }
     for (size_t i = 0; i < s.flags.size() && i < game.flags.size(); ++i) game.flags[i].team = s.flags[i];
-    for (int t = 1; t <= 2; ++t) game.tickets[static_cast<size_t>(t)] = s.tickets[t];
+    for (int t = 1; t <= 2; ++t) game.tickets[static_cast<size_t>(t)] = s.tickets[t], game.score[static_cast<size_t>(t)] = s.score[t];
     // shortcut: the server does not say who won: the side with tickets left
     game.winner = !s.over ? 0 : s.tickets[1] >= s.tickets[2] ? 1 : 2;
 }
@@ -451,7 +451,7 @@ static bool reloads(const std::string& upper_state) {
 
 void Game::show_soldier(Bot& b, size_t bi, const SoldierState& s, int veh, int seat) {
     b.human = true;  // moved by what comes over the network, not by our AI
-    b.name = s.name, b.kills = s.kills, b.deaths = s.deaths, b.kit = s.kit;
+    b.name = s.name, b.tally = s.tally, b.ping = s.ping, b.person = s.human, b.kit = s.kit;
     if (s.life == 0) return;  // has not spawned yet
     const bool fresh = b.life != s.life;
     b.life = s.life;
@@ -505,7 +505,7 @@ void Game::show_player(const SoldierState& s, int veh, int at) {
         cam.yaw = s.yaw / 57.29578f, cam.pitch = 0, cur = -1, player_hp = s.hp;
         std::printf("spawned at %.0f %.0f %.0f with %s\n", s.pos[0], s.pos[1], s.pos[2], hand.name.c_str());
     }
-    respawn_at = now + s.spawn_in;
+    respawn_at = now + s.spawn_in, own_tally_ = s.tally, own_ping_ = s.ping, opt.player_name = s.name;
     if (s.dead) {
         if (player_dead) return;
         player_dead = true, player_died_at = now, player_hp = 0, cur = -1;

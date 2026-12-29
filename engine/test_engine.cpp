@@ -1795,6 +1795,11 @@ int main() {
         assert(q.players == 27 && q.tickets[1] == 135 && q.bleed[2] == 7.5f);  // bleed: set before the limit, 16 x 1.5
         c.mode = "objectivemode";
         assert(conquest_from(c, 32).tickets[1] == 80);
+        // the scores of ScoreManagerSettings.con; an event it leaves out keeps the executable's
+        c.settings["scoremanager"] = {{"kill", {"1"}}, {"death", {"0"}}, {"tk", {"-2"}}, {"attack", {"2"}}};
+        q = conquest_from(c, 32);
+        q.death(1, 2), q.death(1, 1);
+        assert(q.score[2] == 1 && q.score[1] == -2 && q.worth.attack == 2 && q.worth.capture == 20);
         GameOptions o;
         o.skirmish(1, 1, 2, 4, 150);
         assert(o.ai_skill == 0.25f && o.team_ratio[0] == 3 && o.team_ratio[1] == 4 && o.death_cost == 20 && o.bot_share == 1.5f);
@@ -1878,7 +1883,7 @@ int main() {
         q.update_ctf(0.1f, {});  // carrier died: dropped at x 50
         assert(q.carrying(7) < 0 && !q.ctf[1].home && q.ctf[1].pos[0] == 50);
         q.update_ctf(0.1f, {at(3, 2, 52)});  // its own team returns it
-        assert(q.ctf[1].home && q.score[2] == 5 && q.ctf[1].pos[1] == 7.6f);
+        assert(q.ctf[1].home && q.score[2] == 5 && q.awards.size() == 1 && q.awards[0].first == 3 && q.awards[0].second == 5 && q.ctf[1].pos[1] == 7.6f);
         q.update_ctf(0.1f, {at(7, 1, 100)}), q.update_ctf(0.1f, {at(7, 1, 30)}), q.update_ctf(0.1f, {});
         for (int i = 0; i < 101; ++i) q.update_ctf(0.1f, {});  // nobody: home after TimeToReSpawn
         assert(q.ctf[1].home);
@@ -2458,6 +2463,12 @@ int main() {
         li.mouse_x = 10, li.mouse_y = 10;
         f = menu_layout(frame, li, 800, 600);
         assert(l.first == 2 && l.selected == 1 && f.calls == std::vector<std::string>{"L/Start"});
+
+        // a row with its own columns, colour, ground and picture (the scoreboard's)
+        li.lists["L"].rows = {"\tq\t7"}, li.lists["L"].columns = {25, 150}, li.lists["L"].looks = {{"i.tga", {1, 0, 0}, 0.5f}};
+        f = menu_layout(frame, li, 800, 600);
+        assert(std::any_of(f.quads.begin(), f.quads.end(), [](const HudQuad& q) { return q.tex == "menu/texture/i" && q.x == 110 && q.y == 109 && q.w == 16 && q.rgba[1] == 1; }));
+        assert(std::any_of(f.quads.begin(), f.quads.end(), [](const HudQuad& q) { return q.u0 < 0 && q.x == 110 && q.w == 180 && q.rgba[0] == 0 && q.rgba[3] == 0.5f; }));
 
         // an edit box (TransformNode(10, 10, 100, 20) [BfEditNode on 'E/Name', at most 5 characters]): typing reaches it
         // only after a click in it; Left, Backspace and Enter (which runs select_action and ends the typing), Esc ends

@@ -157,7 +157,7 @@ struct Painter {
 
     // The rows of the game's list in the rectangle, row_height apart, the selected one on select_color. Our reading
     // (unverified): a row's height free above and below (where the files put the scroll arrows), the scroll bar
-    // (scrollbar_width) and scrollbar_offset_from_border free on the right, the text that offset in on the left.
+    // (scrollbar_width) and scrollbar_offset_from_border free on the right.
     void list_box(const MemeObject* n, const State& s) {
         const MemeObject* data = n->obj("listbox_data");
         auto it = data ? in.lists.find(data->name) : in.lists.end();
@@ -181,14 +181,27 @@ struct Painter {
                 for (int j = 0; j < 4; ++j) sel.rgba[j] *= static_cast<float>(n->num(k[j]));
                 picture("", sel);
             }
+            // Cells start 10 in, on a baseline two rows down for the first (BfNewListBoxNode::onPaint; the two numbers
+            // are fitted to the scoreboard's headings).
             State t = r;
-            t.x += pad;
-            const std::string& row = l.rows[static_cast<size_t>(l.first + i)];
-            size_t tab = row.find('\t');
-            label(row.substr(0, tab), n->str("font"), "", t);
-            if (tab != std::string::npos) {  // the second column 250 units in: the profile list's (Mac client
-                t.x += 250;                   // Profile::registerMenuData, addColumn(250); unverified as an offset)
-                label(row.substr(tab + 1), n->str("font"), "", t);
+            t.x += 10, t.y += rh;
+            if (const size_t at = static_cast<size_t>(l.first + i); at < l.looks.size()) {
+                const MenuInput::List::Look& look = l.looks[at];
+                State p = t;
+                p.y -= 11, p.w = s.w - 20, p.h = 16;
+                p.rgba[0] = p.rgba[1] = p.rgba[2] = 0, p.rgba[3] = look.back;
+                if (look.back > 0) picture("", p);
+                p.rgba[0] = p.rgba[1] = p.rgba[2] = p.rgba[3] = 1, p.w = 16;
+                if (!look.icon.empty()) picture(look.icon, p);
+                std::copy(look.text, look.text + 3, t.rgba);
+            }
+            if (const DifFont* f = font(n->str("font"))) t.y -= static_cast<float>(f->ascent);
+            std::istringstream row(l.rows[static_cast<size_t>(l.first + i)]);
+            const float left = t.x;  // columns are offsets from it (Mac client: addColumn(250) for the profile list's second)
+            std::string cell;
+            for (size_t c = 0; std::getline(row, cell, '\t') && c <= l.columns.size(); ++c) {
+                t.x = left + (c ? l.columns[c - 1] : 0);
+                label(cell, n->str("font"), "", t);
             }
         }
     }

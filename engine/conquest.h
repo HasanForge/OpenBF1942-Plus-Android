@@ -3,6 +3,7 @@
 #include <array>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 #include "conscript.h"
 
@@ -46,6 +47,10 @@ struct CtfSoldier {  // a living soldier
     bool on_foot;
 };
 
+// What each event is worth, to the player and to their team alike: the executable's defaults, which the game's
+// ScoreManagerSettings[CTF|TDM].con replace.
+struct ScoreRules { int kill = 3, death = -1, team_kill = -3, capture = 20, attack = 5, defence = 5; };
+
 struct Conquest {
     std::vector<ConquestFlag> flags;
     std::array<float, 3> tickets{0, 100, 100}, bleed{0, 0, 0};  // [team]; bleed: tickets lost per minute
@@ -59,7 +64,9 @@ struct Conquest {
     // starting tickets wins (conquest, co-op), else the higher score; equal is a draw.
     float time_limit = 0, elapsed = 0;
     std::array<float, 3> start_tickets{0, 100, 100};
-    std::array<int, 3> score{0, 0, 0};  // [team]: kill +3 to the killer's team, death -1 (ScoreManager defaults)
+    std::array<int, 3> score{0, 0, 0};  // [team]
+    ScoreRules worth;
+    std::vector<std::pair<int, int>> awards;  // CTF: soldier id, points; what update_ctf gave in its last call
     bool tickets_count() const { return mode == 2 || mode == 4; }  // objective mode sets them from the objectives
     std::vector<CtfFlag> ctf;            // CTF only
     std::array<int, 3> captures{0, 0, 0};  // [team]: CTF captures, what the score limit counts there

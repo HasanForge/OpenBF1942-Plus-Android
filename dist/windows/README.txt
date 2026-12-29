@@ -55,7 +55,7 @@ Playing together with our own window
 Controls (your game profile's keys are used when it has them)
   WASD move, mouse look and aim, left mouse fire, right mouse zoom,
   R reload, 1-9 weapons, G detonate explosive packs, shift walk,
-  M large map, Enter the screen to choose where to appear and the kit
+  M large map, Tab (held) the scoreboard, Enter the screen to choose where to appear and the kit
   (mouse or 1-5, then DONE), E get in / out of a vehicle, 1-8 change seat, left ctrl crouch, Z prone,
   space jump (falling: parachute), C or V first / third person, F1-F7 radio,
   F10 frees the mouse, Esc pauses and shows the menu

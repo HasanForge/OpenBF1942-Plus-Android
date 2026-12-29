@@ -1645,11 +1645,21 @@ void Game::give_up() {
     kill_line(nullptr, opt.player_name), player_hp = 0, player_dies();
 }
 
-void Game::player_dies(int killer) {
+// The dedicated server's killPlayer: the dead one's death, and the kill or the team kill (their own death too) of who did it.
+void Game::score_death(Tally& victim, int victim_team, const Killer* k) {
+    ++victim.deaths, victim.score += game.worth.death;
+    if (!k || k->name.empty()) return;
+    Tally& by = *tally_of(k->who);
+    if (k->team != victim_team) ++by.kills;
+    by.score += k->team != victim_team ? game.worth.kill : game.worth.team_kill;
+}
+
+void Game::player_dies(int tag, const Killer* k) {
     player_dead = true, player_died_at = game_time(), respawn_at = next_wave(game_time());
     phys.character_position(player, player_died);  // the camera stays with the body
     phys.set_character_active(player, false);
-    game.death(team, killer, opt.death_cost);
+    score_death(own_tally_, team, k);
+    game.death(team, tag, opt.death_cost);
     std::printf("you died\n");
 }
 
@@ -1688,8 +1698,7 @@ void Game::hurt(Bot& b, float d, int tag, const Killer* k, const float* from) {
     phys.character_position(b.ch, b.pos);
     phys.kill_character(b.ch);
     game.death(b.team, tag);
-    ++b.deaths;
-    if (k && k->who >= 0) bots[static_cast<size_t>(k->who)].kills += k->team == b.team ? -1 : 1;
+    score_death(b.tally, b.team, k);
     ++deaths[static_cast<size_t>(std::clamp(b.team, 0, 2))];
     if (tag == team) std::printf("%s (team %d) killed\n", b.tmpl.c_str(), b.team);
     kill_line(k, b.name);
@@ -1711,7 +1720,7 @@ void Game::apply_hits() {
         float p[3];
         phys.character_position(player, p);
         voice(player, p, soldier_tmpl, -1, player_hp <= 0);
-        if (player_hp <= 0) kill_line(k, opt.player_name), player_dies(tag);
+        if (player_hp <= 0) kill_line(k, opt.player_name), player_dies(tag, k);
     };
     auto hurt_vehicle = [&](size_t i, float d, int armour, int tag, const Killer* k, const float* from) {
         Veh& v = vehicles[i];
@@ -1735,7 +1744,7 @@ void Game::apply_hits() {
                 hurt(cb, 1e6f, tag, k);
             }
         note(v.name + " destroyed");
-        if (static_cast<int>(i) == cur && player >= 0) get_in_out(), kill_line(k, opt.player_name), player_dies(tag);  // the crew dies with it
+        if (static_cast<int>(i) == cur && player >= 0) get_in_out(), kill_line(k, opt.player_name), player_dies(tag, k);  // the crew dies with it
         phys.drive(v.id, 0, 0);
     };
     for (const Physics::Hit& h : phys.take_hits()) {
@@ -2570,15 +2579,15 @@ void Game::think(float t, float step) {
     respawn_vehicles();
     // Who stands at each flag.
     std::vector<std::array<int, 3>> present(game.flags.size(), std::array<int, 3>{0, 0, 0});
+    const auto near = [](const ConquestFlag& f, const float* q) {
+        float dx = q[0] - f.pos[0], dy = q[1] - f.pos[1], dz = q[2] - f.pos[2];
+        return dx * dx + dy * dy + dz * dz <= f.radius * f.radius;
+    };
     for (size_t i = 0; i < game.flags.size(); ++i) {
         const ConquestFlag& f = game.flags[i];
-        auto near = [&](const float* q) {
-            float dx = q[0] - f.pos[0], dy = q[1] - f.pos[1], dz = q[2] - f.pos[2];
-            return dx * dx + dy * dy + dz * dz <= f.radius * f.radius;
-        };
         for (const Bot& b : bots)
-            if (!b.dead && near(b.pos)) ++present[i][static_cast<size_t>(std::clamp(b.team, 0, 2))];
-        if (palive && near(ppos)) ++present[i][static_cast<size_t>(std::clamp(team, 0, 2))];
+            if (!b.dead && near(f, b.pos)) ++present[i][static_cast<size_t>(std::clamp(b.team, 0, 2))];
+        if (palive && near(f, ppos)) ++present[i][static_cast<size_t>(std::clamp(team, 0, 2))];
     }
     if (!game.ctf.empty()) {  // CTF: soldier ids are bot indices, the player kCtfPlayer
         std::vector<CtfSoldier> alive;
@@ -2586,6 +2595,7 @@ void Game::think(float t, float step) {
             if (!b.dead) alive.push_back({static_cast<int>(&b - bots.data()), b.team, {b.pos[0], b.pos[1], b.pos[2]}, b.veh < 0});
         if (palive) alive.push_back({kCtfPlayer, team, {ppos[0], ppos[1], ppos[2]}, cur < 0});
         for (const std::string& ev : game.update_ctf(step, alive)) std::printf("[%.0f s] %s\n", t, ev.c_str()), note(ev);
+        for (auto [id, points] : game.awards) tally_of(id == kCtfPlayer ? -1 : id)->score += points;
     }
     std::vector<int> owners;
     for (const ConquestFlag& f : game.flags) owners.push_back(f.team);
@@ -2597,6 +2607,14 @@ void Game::think(float t, float step) {
     bool bleeding_before = enemy_area() >= 100;
     float tickets_before = game.tickets[static_cast<size_t>(std::clamp(team, 1, 2))];
     for (const std::string& ev : game.update(step, present)) std::printf("[%.0f s] %s\n", t, ev.c_str()), note(ev);
+    for (size_t i = 0; i < owners.size(); ++i) {  // a flag taken: an attack for each of its new side near it (the server's ControlPoint)
+        const ConquestFlag& f = game.flags[i];
+        if (f.team == owners[i] || !f.team) continue;
+        const auto attack = [&](Tally& who) { who.score += game.worth.attack, game.score[static_cast<size_t>(f.team)] += game.worth.attack; };
+        for (Bot& b : bots)
+            if (!b.dead && b.team == f.team && near(f, b.pos)) attack(b.tally);
+        if (palive && team == f.team && near(f, ppos)) attack(own_tally_);
+    }
     if (game.mode == 5) {
         std::map<std::string, float> health;
         for (const Target& tg : targets_) health[tg.name] = tg.down ? 0.0f : tg.hp / tg.max_hp;
@@ -3204,6 +3222,22 @@ std::string Game::kit_word(int kit, const std::string& prop) const {
                 return v;
             }
     return "";
+}
+
+// The Mac client's getPlayersSortedByScore: score, kills, fewer deaths; ours keeps the places' order where it goes by the
+// time of joining.
+std::vector<ScoreRow> Game::scores() const {
+    std::vector<ScoreRow> out;
+    if (player >= 0) out.push_back({opt.player_name, team, opt.kit, own_ping_, own_tally_, true, player_dead, true});
+    for (size_t i = 0; i < bots.size(); ++i) {
+        const Bot& b = bots[i];
+        if (opt.client && std::none_of(shown_places_.begin(), shown_places_.end(), [&](const auto& p) { return p.second == i; })) continue;
+        out.push_back({b.name, b.team, b.kit, b.ping, b.tally, opt.client ? b.person : b.human, b.dead, false});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const ScoreRow& a, const ScoreRow& b) {
+        return std::tuple(-a.tally.score, -a.tally.kills, a.tally.deaths) < std::tuple(-b.tally.score, -b.tally.kills, b.tally.deaths);
+    });
+    return out;
 }
 
 std::array<int, 5> Game::kit_counts() const {

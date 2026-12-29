@@ -53,8 +53,11 @@ struct MenuInput {
     struct List {
         std::vector<std::string> rows;
         int selected = -1, first = 0, visible = 0;
+        std::vector<float> columns = {250};  // where the texts after each tab of a row start
+        struct Look { std::string icon; float text[3] = {1, 1, 1}, back = 0; };  // 16 x 16 at the left; back: a black ground's alpha
+        std::vector<Look> looks;             // by row; none: as the state's colour
     };
-    std::map<std::string, List> lists;  // rows: a tab starts the second column
+    std::map<std::string, List> lists;
     // Typing, set by the caller each frame: the text typed (Latin-1) and the edit keys pressed as ButtonEvent button
     // indices (Cancel 2 for Esc, Leftwards 5, Rightwards 7, Home 9, End 10, Delete 14, Backspace 15, Enter 18).
     std::string typed;

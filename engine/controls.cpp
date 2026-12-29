@@ -75,6 +75,7 @@ const char* kDefaults =
 Controls::Controls() {
     parse(kDefaults);
     maps["defaultgamecontrolmap"]["c_giingamemenu"].push_back({"enter", ""});
+    maps["defaultgamecontrolmap"]["c_gishowscoreboard"].push_back({"tab", ""});
     for (auto& [name, m] : maps) {  // every map: use (E), camera (C), map (M), menu select / seat 1-9, radio F1-F8
         m["c_piuse"].push_back({"e", ""});
         m["c_pitogglecameramode"].push_back({"c", ""});

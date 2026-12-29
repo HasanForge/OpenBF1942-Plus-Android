@@ -172,7 +172,6 @@ private:
 // soldier walk at once, corrected by what the server says of each action.
 class Follower {
 public:
-
     double off_sum = 0;                            // how far our own soldier was from where the server had it
     float worst = 0, worst_turn = 0;               // m, degrees
     size_t compared = 0;

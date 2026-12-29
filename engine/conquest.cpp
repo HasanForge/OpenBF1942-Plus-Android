@@ -13,12 +13,12 @@ int Conquest::owned(int team) const {
 }
 
 // Dedicated server killPlayer / ScoreManager::scoreEvent: a ticket (a human's death: ticketLosePerDeath) in conquest and co-op; scores
-// in every mode: death -1, kill +3 to the killer's team, team kill (own team or self) -3 instead (unverified for self).
+// in every mode: the death's, the kill's to the killer's team, the team kill's (own team or self) instead.
 void Conquest::death(int team, int killer, int cost) {
     if (team < 1 || team > 2 || winner) return;
     if (tickets_count()) tickets[static_cast<size_t>(team)] = std::max(0.0f, tickets[static_cast<size_t>(team)] - static_cast<float>(cost));
-    score[static_cast<size_t>(team)] -= 1;
-    if (killer >= 1 && killer <= 2) score[static_cast<size_t>(killer)] += killer != team ? 3 : -3;
+    score[static_cast<size_t>(team)] += worth.death;
+    if (killer >= 1 && killer <= 2) score[static_cast<size_t>(killer)] += killer != team ? worth.kill : worth.team_kill;
 }
 
 // shortcut: the retail rules are not documented; these follow the template fields (unverified):
@@ -143,12 +143,14 @@ int Conquest::carrying(int id) const {
 }
 
 // Dedicated server Flag::handleUpdate / FlagBase::handleUpdate: at home, a soldier of the base's team on foot inside
-// the base radius with the enemy flag captures it (+20, the enemy flag goes home); else the nearest enemy on foot
+// the base radius with the enemy flag captures it (its points, the enemy flag goes home); else the nearest enemy on foot
 // there takes it. Dropped (its carrier died), it goes home after TimeToReSpawn, or when a soldier of its team on foot
-// touches it (+5, defence), or the nearest enemy picks it up. shortcut: carriers may ride vehicles here (unread).
+// touches it (a defence), or the nearest enemy picks it up. shortcut: carriers may ride vehicles here (unread).
 std::vector<std::string> Conquest::update_ctf(float dt, const std::vector<CtfSoldier>& alive) {
     std::vector<std::string> events;
+    awards.clear();
     if (winner || ctf.empty()) return events;
+    const auto award = [&](const CtfSoldier& s, int points) { score[static_cast<size_t>(s.team)] += points, awards.push_back({s.id, points}); };
     auto go_home = [](CtfFlag& f) {
         f.home = true, f.carrier = -1;
         for (int k = 0; k < 3; ++k) f.pos[k] = f.base[k] + f.offset[k];
@@ -181,7 +183,7 @@ std::vector<std::string> Conquest::update_ctf(float dt, const std::vector<CtfSol
                 float dx = s.pos[0] - f.base[0], dy = s.pos[1] - f.base[1], dz = s.pos[2] - f.base[2];
                 if (dx * dx + dy * dy + dz * dz >= f.base_radius * f.base_radius) continue;
                 go_home(ctf[static_cast<size_t>(g)]);
-                ++captures[static_cast<size_t>(f.team)], score[static_cast<size_t>(f.team)] += 20;
+                ++captures[static_cast<size_t>(f.team)], award(s, worth.capture);
                 events.push_back("team " + std::to_string(f.team) + " captures the enemy flag");
             }
             if (const CtfSoldier* s = nearest(f.base, f.base_radius, false, f.team)) {
@@ -192,8 +194,8 @@ std::vector<std::string> Conquest::update_ctf(float dt, const std::vector<CtfSol
             f.timer -= dt;
             if (f.timer < 0) {
                 go_home(f), events.push_back("team " + std::to_string(f.team) + " flag returned");
-            } else if (nearest(f.pos, f.radius, true, f.team)) {
-                go_home(f), score[static_cast<size_t>(f.team)] += 5;
+            } else if (const CtfSoldier* back = nearest(f.pos, f.radius, true, f.team)) {
+                go_home(f), award(*back, worth.defence);
                 events.push_back("team " + std::to_string(f.team) + " flag returned");
             } else if (const CtfSoldier* s = nearest(f.pos, f.radius, false, f.team)) {
                 f.carrier = s->id;
@@ -303,6 +305,11 @@ Conquest conquest_from(const Con& con, int players, float share) {
         }
     for (int t = 1; t <= 2; ++t) q.tickets[static_cast<size_t>(t)] = std::floor(q.tickets[static_cast<size_t>(t)] * scale());
     q.start_tickets = q.tickets;
+    if (auto m = con.settings.find("scoremanager"); m != con.settings.end())
+        for (auto& [k, a] : m->second)
+            for (auto [name, v] : {std::pair<const char*, int*>{"kill", &q.worth.kill}, {"death", &q.worth.death}, {"tk", &q.worth.team_kill},
+                                   {"capture", &q.worth.capture}, {"attack", &q.worth.attack}, {"defence", &q.worth.defence}})
+                if (k == name && !a.empty()) *v = std::clamp(std::atoi(a[0].c_str()), -1000, 1000);
     if (auto m = con.settings.find("objectivemanager"); m != con.settings.end())
         for (auto& [k, a] : m->second)
             if (k == "setrootobjectspawner" && a.size() >= 2) {

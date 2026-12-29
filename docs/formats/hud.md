@@ -119,4 +119,20 @@ The kit panel, its flag and the buttons under the map are part of `menu/InGame`:
 
 A click on the map takes the side's active spawn group nearest to it, within 0.15 of the map's width (`MenuMapNode::onButtonPress`). Groups are drawn as rings 16 units across, the chosen one twice (`onPaint`); unverified: which two pictures, ours are `map_circle` and `map_dot`. The choice stays for later lives until the group is lost. While the screen is open the original hides the soldier's and vehicle's displays and the radio bar.
 
-`c_GIInGameMenu` (Enter) opens and closes it. Ours also opens it on death and at the start, where DONE is needed the first time and there is no wave to wait for; later the player comes back with the wave to whatever is chosen by then (all four unverified). Keys 1–5 choose the kit too (ours). Not done: SCORE BOARD, changing sides, SUICIDE on a server.
+`c_GIInGameMenu` (Enter) opens and closes it. Ours also opens it on death and at the start, where DONE is needed the first time and there is no wave to wait for; later the player comes back with the wave to whatever is chosen by then (all four unverified). Keys 1–5 choose the kit too (ours). Not done: changing sides, SUICIDE on a server.
+
+## Scoreboard
+
+Shown while `c_PIShowScoreBoard` or `c_GIShowScoreBoard` (Tab in the retail profiles) is held, from the spawn screen's SCORE BOARD button until DONE, and once the round is over. It is another subtree of `menu/InGame`, the `TransformNode` around the `CullNode` on `Scoreboard/SpawnScoreBoard`; the engine draws it over the HUD (`engine/spawnscreen.*`) and fills it as the Mac client's `Scoreboard::paintScoreboard`:
+
+| Variable | Holds |
+|---|---|
+| `Scoreboard/AxisScoreboardList`, `AlliedScoreboardList` | the players: a 16 × 16 picture, then the name at 25, score 175, kills 210, deaths 245, ping 280 |
+| `Scoreboard/<Axis\|Allied>PlayerTotal`, `ScoreTotal`, `KillsTotal`, `DeathsTotal`, `PingTotal` | the team's; ping is the mean |
+| `<Axis\|Allied>TicketFlag` | `flag_ticket_*` |
+| `Scoreboard/MapName`, `ServerName`, `ServerIp` | the box under the lists |
+| `Scoreboard/FromSpawnScoreboard`, `GameStatusEndGame`, `GameStatusSinglePlayer` | DONE instead of LOCK; no buttons; no votes, buddies or admin buttons |
+
+Players go by score, then kills, then fewer deaths, then time of joining (ours: place). The picture is `Debriefing/classes/class_<kit>_16x16` (`class_bot_…` for bots), `dead_16x16` or `bot_dead_16x16`, and after the round `ToolTip/<1–10>_16x16` for the ten best. Text is blue for the allies and red for the axis, darker when dead, paler for the player, whose row has a black ground at half strength.
+
+Not done: LOCK (ours shows no button while Tab is held), votes, buddies, medals, the players' numbers, and rounds won, which stay 0.

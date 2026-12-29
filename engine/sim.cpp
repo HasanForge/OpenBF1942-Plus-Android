@@ -189,7 +189,7 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             const SoldierState& r = soldiers[static_cast<size_t>(n)];
             const std::string who = "player " + std::to_string(n) + " ";
             check(k, who + "name", b.name == r.name, 1, 0), check(k, who + "team", b.team, r.team, 0), check(k, who + "dead", b.dead, r.dead, 0);
-            check(k, who + "kills", b.kills, r.kills, 0), check(k, who + "deaths", b.deaths, r.deaths, 0);
+            check(k, who + "score", b.tally.score, r.tally.score, 0), check(k, who + "kills", b.tally.kills, r.tally.kills, 0), check(k, who + "deaths", b.tally.deaths, r.tally.deaths, 0);
             if (b.dead || r.dead) continue;
             check(k, who + "hp", b.hp, std::ceil(r.hp), 0), check(k, who + "in a vehicle", b.veh >= 0, r.veh >= 0, 0);
             if (b.veh >= 0 && r.veh >= 0) {
