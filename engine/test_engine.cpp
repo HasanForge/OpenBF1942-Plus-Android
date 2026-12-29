@@ -1986,6 +1986,22 @@ int main() {
         tone->rate = 44100, tone->samples.assign(4410, 16384);
         SoundPatch one;
         one.layers.push_back(sp.layers[0]);
+        {  // full: the least audible one-shot goes, not the oldest, and loops take no place
+            auto tone = std::make_shared<Wav>();
+            tone->rate = 44100, tone->samples.assign(44100, 16384);
+            SoundPatch once, engine;
+            once.layers.push_back({"x", false, false, false, false, false, 1, 1, {}});
+            engine.layers.push_back({"x", true, false, false, false, false, 1, 1, {}});
+            Mixer full(44100);
+            const float here[3] = {0, 0, 1}, away[3] = {0, 0, 5000};
+            full.play(once, {tone}, here);
+            for (int i = 0; i < 300; ++i) full.play(engine, {tone}, away);
+            for (int i = 0; i < 300; ++i) full.play(once, {tone}, away);
+            assert(full.voices() == 300 + 256);
+            float o[2] = {};
+            full.mix(o, 1);
+            assert(o[0] > 0.4f);  // the near one, the oldest of all, still plays
+        }
         Mixer mixer(44100);
         float right_of_listener[3] = {8, 0, 0};  // 8 m: half the level of minDistance 4
         mixer.play(one, {tone}, right_of_listener);

@@ -179,20 +179,35 @@ SoundPatch ssc_parse(const std::string& path, const std::function<std::string(co
     return all;
 }
 
+// DirectSound-style roll-off beyond minDistance.
+static float rolloff(const SoundLayer& l, float dist) { return l.stereo ? 1.0f : std::min(1.0f, l.min_distance / std::max(dist, 1e-3f)); }
+
 int Mixer::play(const SoundPatch& patch, const std::vector<std::shared_ptr<const Wav>>& wavs, const float pos[3], float control) {
     std::lock_guard<std::mutex> g(m_);
-    // A stalled device (WSLg's PulseAudio paused callbacks for seconds) stops one-shots from ending, and they pile up:
-    // past the cap the oldest one-shots go; loops stay.
-    if (voices_.size() >= kMaxVoices) {
-        size_t drop = voices_.size() - kMaxVoices + patch.layers.size();
-        voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [&](const Voice& v) { return !v.layer.loop && drop && drop--; }), voices_.end());
-    }
     int h = next_++;
     for (size_t i = 0; i < patch.layers.size() && i < wavs.size(); ++i) {
         if (!wavs[i] || !wavs[i]->frames()) continue;
         Voice v{h, patch.layers[i], wavs[i], {pos[0], pos[1], pos[2]}, control, 0, -1, 0};
         voices_.push_back(std::move(v));
     }
+    // Past the cap the one-shots least heard from here go. Loops stay and do not count: a battle has some 200 of them,
+    // engines mostly too far to hear, and they left the shots nearby no place.
+    auto once = [](const Voice& v) { return !v.layer.loop; };
+    size_t n = static_cast<size_t>(std::count_if(voices_.begin(), voices_.end(), once));
+    if (n <= kMaxOneShots) return h;
+    std::vector<std::pair<float, size_t>> heard;  // volume at this distance, voice
+    for (size_t i = 0; i < voices_.size(); ++i) {
+        const Voice& v = voices_[i];
+        if (!once(v)) continue;
+        float d = std::hypot(v.pos[0] - listener_.pos[0], v.pos[1] - listener_.pos[1], v.pos[2] - listener_.pos[2]);
+        float gain = std::min(v.layer.volume, 1.0f) * rolloff(v.layer, d);
+        for (const SoundEffect& e : v.layer.effects)
+            if (e.source == SoundEffect::Distance && e.dest == SoundEffect::Volume) gain *= std::max(0.0f, e.eval(d));
+        heard.push_back({gain, i});
+    }
+    std::sort(heard.begin(), heard.end());  // equally loud: the oldest first
+    for (size_t i = 0; i < n - kMaxOneShots; ++i) voices_[heard[i].second].release_time = -2;
+    voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return v.release_time == -2; }), voices_.end());
     return h;
 }
 
@@ -247,8 +262,8 @@ void Mixer::mix(float* out, int frames, const Listener& l) {
         }
         if (v.layer.loop && v.release_time >= 0 && (!has_release || v.time - v.release_time > 10)) v.release_time = -2;  // done
         float lg = 1, rg = 1;
-        if (!v.layer.stereo) {  // DirectSound-style roll-off beyond minDistance, equal-power pan
-            gain *= std::min(1.0f, v.layer.min_distance / std::max(dist, 1e-3f));
+        gain *= rolloff(v.layer, dist);
+        if (!v.layer.stereo) {  // equal-power pan
             float pan = dist > 1e-3f ? std::clamp((d[0] * l.right[0] + d[1] * l.right[1] + d[2] * l.right[2]) / dist, -1.0f, 1.0f) : 0.0f;
             lg = std::sqrt((1 - pan) / 2) * 1.41421356f, rg = std::sqrt((1 + pan) / 2) * 1.41421356f;
         }
