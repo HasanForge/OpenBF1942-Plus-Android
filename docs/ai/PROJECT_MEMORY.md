@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Soldiers go smoothly from one animation to the next
+
+- States blend by their `setMorphFactor`, as the Mac client does, and each weapon's own animation speeds (`set1p/3pAnimationSpeed`) are read: they were ignored ([anim.md](../formats/anim.md#animation-states)).
+- Berlin, 55 s with and without it, about 117,000 poses each: bones that jump over 0.4 m from one frame to the next, 356 against 1,132; over 0.8 m, 92 against 368. In first person the hands stay on four weapons through firing and reloading. Open: comparison with the original, the weapons' own skeletons.
+
 ## 2026-12-29 — The original's loading screen
 
 - `menu/LoadMenu` is drawn while a level loads: picture, level name, a bar that moves as files are read, Escape to give up ([meme.md](../formats/meme.md#drawing-the-menus-c-engine)). The briefing in that menu belongs to the campaign, so a skirmish lacks nothing now.

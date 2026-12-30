@@ -159,9 +159,10 @@ std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& a
     return pose(s, anims, std::vector<float>(anims.size(), frame), biped_root);
 }
 
-std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& anims, const std::vector<float>& frames, bool biped_root) {
+std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& anims, const std::vector<float>& frames, bool biped_root, PoseBlend* blend) {
     std::vector<Mat4> local(s.size());
     for (size_t i = 0; i < s.size(); ++i) local[i] = s[i].local;
+    if (blend && blend->bones.size() != s.size()) blend->bones.assign(s.size(), {}), blend->weights.clear();
     for (size_t k = 0; k < anims.size(); ++k) {
         const Animation* a = anims[k];
         float frame = k < frames.size() ? frames[k] : 0.0f;
@@ -181,6 +182,17 @@ std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& a
                 for (int c = 0; c < 7; ++c) v[c] = a->channel(b, c)[f0] * (1 - t) + a->channel(b, c)[f1] * (c < 4 && dot < 0 ? -t : t);
                 float ql = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);  // nlerp
                 if (ql > 0) v[0] /= ql, v[1] /= ql, v[2] /= ql, v[3] /= ql;
+                if (blend) {
+                    std::array<float, 7>& was = blend->bones[i];
+                    const float w = k < blend->weights.size() ? blend->weights[k] : 1;
+                    if (w < 1 && was != std::array<float, 7>{}) {
+                        const float side = was[0] * v[0] + was[1] * v[1] + was[2] * v[2] + was[3] * v[3] < 0 ? -w : w;
+                        for (size_t c = 0; c < 7; ++c) v[c] = was[c] * (1 - w) + v[c] * (c < 4 ? side : w);
+                        const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
+                        if (l > 0) v[0] /= l, v[1] /= l, v[2] /= l, v[3] /= l;
+                    }
+                    std::copy(v, v + 7, was.begin());
+                }
                 local[i] = quat_local(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
             }
     }

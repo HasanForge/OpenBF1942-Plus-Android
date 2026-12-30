@@ -496,6 +496,16 @@ int main() {
             const Mat4 a = pose(one, {&fl}, 0.0f)[0], b = pose(one, {&fl}, 0.5f)[0];
             for (int k = 0; k < 16; ++k) assert(std::fabs(a.m[k] - b.m[k]) < 1e-4f);
         }
+        {  // from one state to the next: a quarter of the way, then a half of what is left
+            Animation from = a1, to = a1;
+            to.channels[4][0] = 8;
+            PoseBlend bl;
+            assert(pose(one, {&to}, {0.0f}, false, &bl)[0].m[12] == 8);  // the first pose at once
+            bl.weights = {0.25f};
+            assert(std::fabs(pose(one, {&from}, {0.0f}, false, &bl)[0].m[12] - 6) < 1e-5f);
+            bl.weights = {0.5f};
+            assert(std::fabs(pose(one, {&from}, {0.0f}, false, &bl)[0].m[12] - 3) < 1e-5f);
+        }
         assert(parse_terrain_con("GeometryTemplate.worldSize 1\nGeometryTemplate.yScale 1\nGeometryTemplate.file h\nGeometryTemplate.texBaseName \"a\\Tx\"\n").tex_base == "a\\Tx");
         {  // water: the shore's own opacity on dry ground, then clear to opaque and shallow to deep colour with the depth
             WaterLook w;

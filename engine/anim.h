@@ -1,6 +1,7 @@
 // Skeletons (.ske), skins (.skn), animations (.baf), pose and skinning.
 // Spec: docs/formats/anim.md; reference: tools/anim.py
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -46,8 +47,14 @@ Animation baf_parse(const std::vector<uint8_t>& data);
 
 // World matrix per skeleton bone. biped_root: turn 3ds Max space (up -z, facing +y) to Y-up facing +z (soldiers).
 std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& anims, float frame, bool biped_root = false);
+// A skeleton as last posed, for the original's way from one state to the next (dice::anim::BoneAnimation::applyOnSkeleton):
+// each animation turns the bones it moves from there towards its own by its weight, 1 all the way.
+struct PoseBlend {
+    std::vector<std::array<float, 7>> bones;  // qx qy qz qw px py pz; empty: not posed yet
+    std::vector<float> weights;               // by animation; none: 1
+};
 // The same with one frame per animation (an upper-body layer playing at its own time).
-std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& anims, const std::vector<float>& frames, bool biped_root = false);
+std::vector<Mat4> pose(const Skeleton& s, const std::vector<const Animation*>& anims, const std::vector<float>& frames, bool biped_root = false, PoseBlend* blend = nullptr);
 
 // Mesh vertex -> skin record (by position; exact, then within 1 mm), -1 = rigid.
 std::vector<int> skin_map(const Skin& skin, const std::vector<float>& vertices, size_t floats_per_vertex);

@@ -7,7 +7,7 @@ Goal: a modern engine that plays Battlefield 1942 from the user's retail install
 | Original step | State |
 |---|---|
 | 1–4 Archives, scripts, meshes, terrain + map objects | done, verified on all 78 levels |
-| 5 Skinned meshes, animation | done: soldiers, held weapons, first person, fire / reload, seated soldiers, tank tracks; blending between states open |
+| 5 Skinned meshes, animation | done: soldiers, held weapons, first person, fire / reload, seated soldiers, tank tracks, blending between states |
 | 6 Physics, vehicles | cars, tanks, aircraft, boats, moving parts, crews and seats; land top speeds, gearbox and tank turns calibrated on a recording, aircraft on a take-off, two boats on an original server; cars uncalibrated |
 | 7 Gameplay | conquest against bots with full kits, explosions, supply depots, postures, parachutes, bot crews and pilots, sound and HUD; look compared with the original client |
 | 8 Networking | two sessions recorded; query, master server (from research), transport, game events and all object updates of the recording decoded ([network.md](../formats/network.md)); original clients play on `obf_server` (Berlin, El Alamein, Midway, Kursk, one person at a time), and `obf_mapview --connect` on it and on original servers in LAN mode |

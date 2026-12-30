@@ -312,6 +312,11 @@ struct Animated {
     float upper_speed = 0, upper_hold = -1;  // the upper-body layer's own speed (0: the item's) and play-once start
     float span = 0;                          // > 0: the play-once upper layer is stretched to this many seconds
     float lower_speed = 0, lower_hold = -1;  // the lower-body state's own speed (0: the item's) and play-once start
+    PoseBlend blend;                         // from the states it was in
+    std::string in[2];                       // the lower and upper state it is in
+    bool first_person = false;
+    bool was_held = false;                   // dead
+    float posed = -1;                        // when
 };
 
 // Tree mesh: all three groups share one buffer; group 3 sprites carry corner offsets.
@@ -341,6 +346,7 @@ struct State {
     float speed = 1;
     std::string baf1p;  // the state's second animation: first person
     float speed1p = 1;
+    float morph = 5;    // how fast a soldier's bones turn to it from the state before (setMorphFactor): 1 / s
 };
 
 }  // namespace
@@ -735,12 +741,22 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     // Animation states: createState <name>, then addAnimation <baf> <speed> <flags>; the first animation is used.
     {
         std::string cur;
+        float morph = 5;
         auto swap = [](std::string s, const std::string& from, const std::string& to) {
             for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size())) s.replace(at, from.size(), to);
             return s;
         };
         for (auto& [method, args] : con.settings["animationstatemachine"]) {
-            if (method == "createstate" && !args.empty()) cur = lower(args[0]);
+            if (method == "createstate" && !args.empty()) cur = lower(args[0]), morph = 5;
+            if (method == "setmorphfactor" && !args.empty()) {
+                morph = static_cast<float>(std::atof(args[0].c_str()));
+                if (states.count(cur)) states[cur].morph = morph;
+            }
+            // the weapons' own speeds, set by name after all states are made
+            if ((method == "set3panimationspeed" || method == "set1panimationspeed") && args.size() >= 2)
+                if (auto st = states.find(lower(args[0])); st != states.end())
+                    if (const float sp = static_cast<float>(std::atof(args[1].c_str())); sp != 0 && std::isfinite(sp))  // retail has a "--1.0"
+                        (method[3] == '3' ? st->second.speed : st->second.speed1p) = sp;
             // copyState2 <new> <from> [<3p weapon> <speed> <1p weapon> <speed>]: the state just made, for another
             // weapon: <from> replaced in its name and animation paths (Ub_StandAimThompson -> Ub_StandAimBar1918).
             // copyState (K98 from No4, WalterP38 from Colt) takes the same arguments.
@@ -757,7 +773,7 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
             }
             if (method == "addanimation" && !args.empty() && !cur.empty()) {
                 float sp = args.size() > 1 ? static_cast<float>(std::atof(args[1].c_str())) : 1.0f;
-                if (!states.count(cur)) states[cur] = {Vfs::key(args[0]), std::isfinite(sp) ? sp : 1.0f, "", 1};
+                if (!states.count(cur)) states[cur] = {Vfs::key(args[0]), std::isfinite(sp) ? sp : 1.0f, "", 1, morph};
                 else if (states[cur].baf1p.empty()) states[cur].baf1p = Vfs::key(args[0]), states[cur].speed1p = std::isfinite(sp) ? sp : 1.0f;
             }
         }
@@ -920,6 +936,21 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
                 float us = 0;
                 if (auto an = sv.upper.empty() || a.anims.size() < 2 ? nullptr : state_anim(sv.upper, sv.first_person, &us))
                     a.anims[1] = an, a.upper_speed = us;
+                // On to a new state from the pose of the last one (AnimationStateMachineInstance::updateState), but
+                // for one who stood up from the dead, changed view or was not drawn for a while
+                const float since = seconds - a.posed;
+                const bool anew = since < 0 || since > 0.25f || a.first_person != sv.first_person || (a.was_held && sv.hold == -1);
+                a.blend.weights.resize(2, 1);
+                for (size_t k = 0; k < 2; ++k) {
+                    const std::string& to = k ? sv.upper : sv.lower;
+                    const auto st = states.find(to);
+                    const float morph = st == states.end() ? 5 : st->second.morph;
+                    float& w = a.blend.weights[k];
+                    if (anew || morph > 1000) w = 1;
+                    else w = a.in[k] == to ? std::min(1.0f, w + since * morph) : 0;
+                    a.in[k] = to;
+                }
+                a.first_person = sv.first_person, a.was_held = sv.hold != -1;
             }
         // Skinning on the CPU. A state's speed is cycles of its animation per second, however many frames that has
         // (AnimationStateMachineInstance::updateState, BoneAnimation::applyOnSkeleton); once: held on the last frame.
@@ -944,8 +975,8 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             if (a.hold == -1 && !list.empty() && list[0] && a.lower_speed != 0)  // the legs at their state's speed
                 frames[0] = a.lower_hold < 0 ? at(*list[0], seconds * a.lower_speed + a.phase, false)
                                              : at(*list[0], (seconds - a.lower_hold) * std::fabs(a.lower_speed), true);
-            auto world = pose(*a.skeleton, list, frames, a.biped);
-            a.bones = world;
+            auto world = pose(*a.skeleton, list, frames, a.biped, a.biped ? &a.blend : nullptr);
+            a.bones = world, a.posed = seconds;
             skin_apply(*a.skin, a.map, a.to_ske, world, a.base, 10, skinned);
             verts10 = a.base;
             for (size_t v = 0; v < skinned.size() / 3; ++v) std::memcpy(&verts10[v * 10], &skinned[v * 3], 12);
