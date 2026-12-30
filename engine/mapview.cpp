@@ -24,6 +24,12 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef __ANDROID__
+#include <fcntl.h>
+#include <signal.h>
+#include <unistd.h>
+#include <unwind.h>
+#endif
 
 #include "conscript.h"
 #include "controls.h"
@@ -44,6 +50,61 @@
 using namespace obf;
 
 namespace {
+
+#ifdef __ANDROID__
+int g_log_fd = -1;
+void log_write(const char* s) {
+    if (g_log_fd < 0) return;
+    const ssize_t n = ::write(g_log_fd, s, std::strlen(s));
+    (void)n;
+}
+void log_hex(unsigned long v) {
+    char b[20];
+    int i = 20;
+    b[--i] = '\0';
+    do b[--i] = "0123456789abcdef"[v & 15], v >>= 4; while (v);
+    log_write("0x"), log_write(&b[i]);
+}
+void crash_anchor() {}  // its address with a frame gives an offset into libmain.so
+struct CrashTrace { unsigned long pc[32]; int n; };
+_Unwind_Reason_Code crash_frame(_Unwind_Context* ctx, void* arg) {
+    CrashTrace* t = static_cast<CrashTrace*>(arg);
+    if (t->n < 32) t->pc[t->n++] = static_cast<unsigned long>(_Unwind_GetIP(ctx));
+    return t->n < 32 ? _URC_NO_REASON : _URC_END_OF_STACK;
+}
+// The log file's descriptor stays open across the crash: the signal, the fault address and the frames go into it.
+void crash_log(int sig, siginfo_t* si, void*) {
+    log_write("\ncrash: signal ");
+    char b[4] = {static_cast<char>('0' + sig / 10 % 10), static_cast<char>('0' + sig % 10), '\n', '\0'};
+    log_write(sig >= 10 ? b : b + 1);
+    log_write("address "), log_hex(reinterpret_cast<unsigned long>(si ? si->si_addr : nullptr));
+    log_write("\nanchor "), log_hex(reinterpret_cast<unsigned long>(reinterpret_cast<uintptr_t>(&crash_anchor)));
+    CrashTrace t{};
+    _Unwind_Backtrace(crash_frame, &t);
+    log_write("\nframes:");
+    for (int i = 0; i < t.n; ++i) log_write(" "), log_hex(t.pc[i]);
+    log_write("\n");
+    _exit(128 + sig);
+}
+
+// The engine's messages and errors go to log.txt in the app's files folder (next to BF1942).
+void android_log() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    const char* ext = SDL_AndroidGetExternalStoragePath();
+    if (!ext) return;
+    const int fd = ::open((std::string(ext) + "/log.txt").c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    ::dup2(fd, 1), ::dup2(fd, 2);
+    g_log_fd = fd;
+    struct sigaction sa {};
+    sa.sa_sigaction = crash_log;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    for (int sig : {SIGSEGV, SIGABRT, SIGBUS, SIGILL}) sigaction(sig, &sa, nullptr);
+}
+#endif
 
 std::string text(const Vfs& vfs, const std::string& path) {
     auto b = vfs.read(path);
@@ -1055,6 +1116,7 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // unbuffered: a log file or pipe sees each message as it happens
     try {
 #ifdef __ANDROID__
+        android_log();
         // Android starts the app with no arguments: use the game folder the player put in the app's external files
         // folder (Android/data/<package>/files/BF1942), bf1942, the menu and OpenGL ES. An args.txt in that folder
         // (read by MainActivity) gives the usual arguments instead.

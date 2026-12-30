@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Android crash fallback and log file (0.5.2-android)
+
+- The maintainer reported a crash on the phone after 0.5.1-android. I could not reproduce it here; the offscreen target was still not run on a phone.
+- `render.cpp`: the stretched-quad shader is built in `make_upscale()`; when the shader fails or the offscreen target is incomplete (24-bit depth is not a required OpenGL ES 3.0 renderbuffer, so it retries 16-bit), the engine prints a line and draws the scene at full size (`scene_off`).
+- `mapview.cpp`: on Android, the engine's messages and errors go to `log.txt` in the app's files folder, and a crash handler writes the signal and a stack trace there. Version 0.5.2-android, versionCode 4.
+
 ## 2026-12-30 — Faster 3D on Android (0.5.1-android)
 
 - The maintainer reported lag on the phone. `Renderer::set_render_scale` (`--render-scale`, 0.25 to 1; Android starts at 0.75) draws the 3D scene into an offscreen colour + depth target at that share of the window and stretches it with one quad; the HUD and touch buttons stay at full size.

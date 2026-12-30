@@ -6,11 +6,13 @@ phone. Version 0.5.0-android adds touch controls: the menu and the spawn screen 
 mouse pointer, and a game shows the buttons below. A keyboard, mouse or gamepad still works.
 Version 0.5.1-android makes the game faster on phones: the 3D scene is drawn at 75 % of the
 screen size and stretched, items outside the view are not drawn, and hidden soldiers are not posed.
+Version 0.5.2-android writes a log file for crash reports and falls back to full-size drawing if
+the phone's graphics driver refuses the smaller scene target or its shader.
 
 ## Install and run
 
-1. Download the APK `OpenBF1942-Plus-v0.5.1-android.apk` from the release
-   [v0.5.1-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.1-android),
+1. Download the APK `OpenBF1942-Plus-v0.5.2-android.apk` from the release
+   [v0.5.2-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.2-android),
    or build it with `android/build.sh` (see below).
 2. Install it on the phone: `adb install OpenBF1942-Plus.apk`, or copy the APK to the phone
    and open it (allow "install unknown apps" for the file manager).
@@ -64,8 +66,13 @@ the HUD and the touch buttons stay at full size. Add `--render-scale` to `args.t
 (0.25 to 1): a lower value is faster and softer, `--render-scale 1` is the sharpest.
 
 The engine also skips items outside the camera's view and stops posing soldiers that are out of
-view or farther than 300 m. The engine prints a timing line to the log every 5 seconds (frame
-time, then the game, sound and draw parts of the slowest frame).
+view or farther than 300 m. If the phone's driver refuses the offscreen target or its shader,
+the engine prints a line and draws the scene at full size instead.
+
+The engine writes its messages to `log.txt` in the app's files folder, next to `BF1942`. The
+file has a timing line every 5 seconds (frame time, then the game, sound and draw parts of the
+slowest frame). After a crash it ends with the signal and a stack trace. Send it with a bug
+report.
 
 ## Build
 

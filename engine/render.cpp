@@ -514,8 +514,10 @@ struct Renderer::Impl {
     GLint u_caster[10] = {}, u_caster_alpha[10] = {};
     // 3D scene at render_scale < 1: drawn into this target, then one stretched quad covers the window.
     float render_scale = 1.0f;
+    bool scene_off = false;  // the target or its shader failed on this driver: always draw at full size
     GLuint scene_fbo = 0, scene_tex = 0, scene_depth = 0, up_prog = 0, up_vao = 0, up_vbo = 0;
     int scene_w = 0, scene_h = 0;
+    void make_upscale();
     void upscale(int W, int H, GLuint target_fbo);
     const Vfs& vfs;
 
@@ -1211,32 +1213,34 @@ int Renderer::Impl::cast_shadows(const std::vector<DrawItem>& scene, const std::
     return n;
 }
 
-// One stretched quad: the scene target fills the window at W x H. Depth test and blending off, the main program
-// and terrain VAO back on for the next frame.
-void Renderer::Impl::upscale(int W, int H, GLuint target_fbo) {
-    if (!up_prog) {
-        static const char* vs = R"(#version 330 core
+// The stretched quad's shader and VAO, made once. Throws if the driver refuses the shader.
+void Renderer::Impl::make_upscale() {
+    static const char* vs = R"(#version 330 core
 layout(location = 0) in vec2 pos;
 out vec2 uv;
 void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); })";
-        static const char* fs = R"(#version 330 core
+    static const char* fs = R"(#version 330 core
 in vec2 uv;
 uniform sampler2D tex;
 out vec4 o;
 void main() { o = texture(tex, uv); })";
-        up_prog = glCreateProgram();
-        glAttachShader(up_prog, compile(GL_VERTEX_SHADER, vs));
-        glAttachShader(up_prog, compile(GL_FRAGMENT_SHADER, fs));
-        glLinkProgram(up_prog);
-        glGenVertexArrays(1, &up_vao);
-        glBindVertexArray(up_vao);
-        glGenBuffers(1, &up_vbo);
-        glBindBuffer(GL_ARRAY_BUFFER, up_vbo);
-        const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
-        glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, nullptr);
-        glEnableVertexAttribArray(0);
-    }
+    up_prog = glCreateProgram();
+    glAttachShader(up_prog, compile(GL_VERTEX_SHADER, vs));
+    glAttachShader(up_prog, compile(GL_FRAGMENT_SHADER, fs));
+    glLinkProgram(up_prog);
+    glGenVertexArrays(1, &up_vao);
+    glBindVertexArray(up_vao);
+    glGenBuffers(1, &up_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, up_vbo);
+    const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+    glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, nullptr);
+    glEnableVertexAttribArray(0);
+}
+
+// One stretched quad: the scene target fills the window at W x H. Depth test and blending off, the main program
+// and terrain VAO back on for the next frame.
+void Renderer::Impl::upscale(int W, int H, GLuint target_fbo) {
     glBindFramebuffer(GL_FRAMEBUFFER, target_fbo);
     glViewport(0, 0, W, H);
     glDisable(GL_DEPTH_TEST);
@@ -1263,28 +1267,46 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
     const int outW = W, outH = H;
     GLint target_fbo = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target_fbo);
-    const bool use_scene_fbo = render_scale < 0.999f && outW > 1 && outH > 1;
+    const bool use_scene_fbo = render_scale < 0.999f && !scene_off && outW > 1 && outH > 1;
     if (use_scene_fbo) {
-        const int sw = std::max(1, static_cast<int>(std::lround(static_cast<float>(outW) * render_scale)));
-        const int sh = std::max(1, static_cast<int>(std::lround(static_cast<float>(outH) * render_scale)));
-        if (!scene_fbo) glGenFramebuffers(1, &scene_fbo), glGenTextures(1, &scene_tex), glGenRenderbuffers(1, &scene_depth);
-        if (sw != scene_w || sh != scene_h) {  // the window changed size: new target
-            glBindTexture(GL_TEXTURE_2D, scene_tex);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sw, sh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glBindRenderbuffer(GL_RENDERBUFFER, scene_depth);
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sw, sh);
+        if (!up_prog) try {
+                make_upscale();
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "render-scale: %s; drawing at full size\n", e.what());
+                scene_off = true;
+            }
+        if (!scene_off) {
+            const int sw = std::max(1, static_cast<int>(std::lround(static_cast<float>(outW) * render_scale)));
+            const int sh = std::max(1, static_cast<int>(std::lround(static_cast<float>(outH) * render_scale)));
+            if (!scene_fbo) glGenFramebuffers(1, &scene_fbo), glGenTextures(1, &scene_tex), glGenRenderbuffers(1, &scene_depth);
+            if (sw != scene_w || sh != scene_h) {  // the window changed size: new target
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, scene_tex);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sw, sh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glBindRenderbuffer(GL_RENDERBUFFER, scene_depth);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sw, sh);
+                glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene_tex, 0);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depth);
+                // 24-bit depth is not a required OpenGL ES 3.0 renderbuffer: retry with 16-bit, which every GPU has
+                if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, sw, sh);
+                scene_w = sw, scene_h = sh;
+            }
             glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene_tex, 0);
-            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depth);
-            scene_w = sw, scene_h = sh;
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                glBindTexture(GL_TEXTURE_2D, 0);  // the target texture must not stay bound while drawn into
+                W = scene_w, H = scene_h;
+            } else {
+                std::fprintf(stderr, "render-scale: the offscreen target is incomplete; drawing at full size\n");
+                scene_off = true;
+                glBindFramebuffer(GL_FRAMEBUFFER, target_fbo);
+            }
         }
-        glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo);
-        glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D, 0);  // the target texture must not stay bound while drawn into
-        W = scene_w, H = scene_h;
     }
         glViewport(0, 0, W, H);
         glClearColor(fogc[0], fogc[1], fogc[2], 1);
@@ -1598,7 +1620,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             glBindVertexArray(vao);
             glUniformMatrix4fv(u_vp, 1, GL_FALSE, vp.m);
         }
-    if (use_scene_fbo) upscale(outW, outH, static_cast<GLuint>(target_fbo));
+    if (use_scene_fbo && !scene_off) upscale(outW, outH, static_cast<GLuint>(target_fbo));
 }
 
 void Renderer::set_render_scale(float scale) { p_->render_scale = std::clamp(scale, 0.25f, 1.0f); }
