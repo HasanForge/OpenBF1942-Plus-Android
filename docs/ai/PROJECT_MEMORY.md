@@ -2,6 +2,18 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Android runs on a phone; release v0.4.0-android
+
+- The maintainer installed the APK on an Android phone: the menu opens and the game plays. Touch controls are not in this build yet: it plays with a keyboard, mouse or gamepad.
+- The APK is attached to the GitHub release `v0.4.0-android` of the fork, with notes on installing and on the missing touch controls.
+- Next: touch controls (on-screen movement, look, fire and vehicle keys mapped into `GameInput` in `engine/mapview.cpp`).
+
+## 2026-12-30 — Android APK
+
+- `android/` adds the phone build: SDLActivity (`MainActivity`), manifest (OpenGL ES 3.0, landscape), `build.sh` (cross-builds SDL2 2.30 and the engine, packages and signs the APK for arm64-v8a, API 24). `render.cpp` uses GLES3 directly under `__ANDROID__` instead of epoxy; `mapview.cpp`'s `SDL_main` defaults to the menu on the game folder in the app's files folder, and `args.txt` gives other arguments.
+- The APK builds with NDK r26c and passes `apksigner verify`; it was not run on a phone or emulator when this stage was written (see the stage above).
+- Open: touch controls; other ABIs (armeabi-v7a, x86_64) are one `ABI=` edit away.
+
 ## 2026-12-30 — Doorways are dark from afar
 
 - `textureFade` read and drawn ([sm.md](../formats/sm.md#shader-file-rs)): from 70 m a barn's door is black, near it opens. It was missing: its texture has no alpha, so it was cut out.

@@ -1,7 +1,11 @@
 // Map viewer renderer: the GL part of what used to be mapview.cpp. See render.h.
 #include "render.h"
 
+#ifdef __ANDROID__
+#include <GLES3/gl3.h>  // Android: OpenGL ES 3.0 only, the functions come from libGLESv3.so
+#else
 #include <epoxy/gl.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -169,9 +173,29 @@ void main() {
     color = fogged(vec4(c, base.a));
 })";
 
+bool has_gl_extension(const char* name) {
+#ifdef __ANDROID__
+    static const std::string extensions = [] {
+        const char* s = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+        return std::string(s ? s : "") + " ";
+    }();
+    return extensions.find(std::string(" ") + name + " ") != std::string::npos;
+#else
+    return epoxy_has_gl_extension(name);
+#endif
+}
+
+bool is_desktop_gl() {
+#ifdef __ANDROID__
+    return false;
+#else
+    return epoxy_is_desktop_gl();
+#endif
+}
+
 // Anisotropic filtering (GL 4.6 core, EXT before): ground textures seen at grazing angles stay sharp, as in the original.
 void anisotropic(GLenum target) {
-    if (!epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic") && !epoxy_has_gl_extension("GL_ARB_texture_filter_anisotropic")) return;
+    if (!has_gl_extension("GL_EXT_texture_filter_anisotropic") && !has_gl_extension("GL_ARB_texture_filter_anisotropic")) return;
     GLfloat most = 1;
     glGetFloatv(0x84FF, &most);  // GL_MAX_TEXTURE_MAX_ANISOTROPY
     glTexParameterf(target, 0x84FE, std::min(most, 8.0f));  // GL_TEXTURE_MAX_ANISOTROPY
@@ -182,7 +206,7 @@ void anisotropic(GLenum target) {
 GLuint compile(GLenum type, const char* src) {
     std::string text = src;
     const std::string desktop = "#version 330 core";
-    if (!epoxy_is_desktop_gl() && text.compare(0, desktop.size(), desktop) == 0)
+    if (!is_desktop_gl() && text.compare(0, desktop.size(), desktop) == 0)
         text.replace(0, desktop.size(), "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DArray;");
     const char* c = text.c_str();
     GLuint s = glCreateShader(type);

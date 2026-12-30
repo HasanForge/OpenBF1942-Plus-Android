@@ -1,6 +1,8 @@
 // Map viewer and game window: arguments, window, input; the game is engine/game.*, drawing engine/render.*.
 // Usage in docs/ai/SYSTEM_SUMMARY.md.
+#ifndef __ANDROID__
 #define SDL_MAIN_HANDLED  // plain main() on Windows too; no SDL2main to link
+#endif
 #include <SDL.h>
 
 #include <algorithm>
@@ -969,6 +971,43 @@ int main(int argc, char** argv) {
     std::atexit(SDL_Quit);
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // unbuffered: a log file or pipe sees each message as it happens
     try {
+#ifdef __ANDROID__
+        // Android starts the app with no arguments: use the game folder the player put in the app's external files
+        // folder (Android/data/<package>/files/BF1942), bf1942, the menu and OpenGL ES. An args.txt in that folder
+        // (read by MainActivity) gives the usual arguments instead.
+        std::vector<std::string> android_args;
+        if (argc < 4) {
+            std::vector<std::filesystem::path> roots;
+            if (const char* ext = SDL_AndroidGetExternalStoragePath()) roots.push_back(ext);
+            if (const char* in = SDL_AndroidGetInternalStoragePath()) roots.push_back(in);
+            roots.push_back("/sdcard/BF1942");
+            std::filesystem::path dir;
+            std::string mod;
+            for (const auto& root : roots) {
+                for (const auto& c : {root / "BF1942", root}) {
+                    if (!std::filesystem::is_directory(c / "Mods")) continue;
+                    try {
+                        for (const auto& e : std::filesystem::directory_iterator(c / "Mods"))
+                            if (lower(e.path().filename().string()) == "bf1942" && e.is_directory()) {
+                                for (const auto& m : std::filesystem::directory_iterator(e.path()))
+                                    if (lower(m.path().filename().string()) == "init.con") dir = c, mod = e.path().filename().string();
+                                break;
+                            }
+                    } catch (const std::exception&) {}
+                    if (!dir.empty()) break;
+                }
+                if (!dir.empty()) break;
+            }
+            if (dir.empty())
+                throw std::runtime_error("no BF1942 game folder: copy your retail BF1942 install (the folder with Mods/bf1942) to " +
+                                         (roots.empty() ? std::string("/sdcard/BF1942") : roots[0].string() + "/BF1942"));
+            std::printf("android: game folder %s, mod %s\n", dir.string().c_str(), mod.c_str());
+            android_args = {argv[0], dir.string(), mod, "--menu", "--gles"};
+            std::vector<char*> a;
+            for (std::string& s : android_args) a.push_back(s.data());
+            return main(static_cast<int>(a.size()), a.data());
+        }
+#endif
         if (argc >= 5 && std::any_of(argv + 3, argv + argc, [](const char* s) { return !std::strcmp(s, "--connect"); })) return play_online(argc, argv);
         const char* maplist = nullptr;
         int rounds = 1;  // dedicated server gameStatusEndGame: restarts the level while rounds are left, -1 for ever

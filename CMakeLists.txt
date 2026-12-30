@@ -10,11 +10,24 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # No fused multiply-add contraction: the same arithmetic gives the same bits in every file and build (Jolt's
   # -mfma reaches our sources through its usage requirements); simulations must replay exactly (ADR 0005).
   add_compile_options(-Wall -Wextra -Wconversion -ffp-contract=off)
+  if(ANDROID)
+    # clang's -Wconversion also warns on int -> size_t (GCC's does not), and it flags captured structured bindings;
+    # both are fine in our C++17 sources. Keep the Android build quiet.
+    add_compile_options(-Wno-sign-conversion -Wno-c++20-extensions)
+  endif()
 endif()
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-pkg_check_modules(EPOXY REQUIRED IMPORTED_TARGET epoxy)
+if(ANDROID)
+  # Android: SDL2 is cross-built for the phone (android/build.sh), no epoxy: the renderer uses GLES3 directly.
+  if(NOT SDL2_DIR)
+    set(SDL2_DIR "$ENV{SDL2_ANDROID}" CACHE PATH "SDL2 Android install prefix (include/SDL2, lib/libSDL2.so)")
+  endif()
+  find_library(SDL2_LIBRARY SDL2 PATHS "${SDL2_DIR}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+  pkg_check_modules(EPOXY REQUIRED IMPORTED_TARGET epoxy)
+endif()
 
 # Jolt Physics (ADR 0004): pinned commit of tag v5.6.0, built with the engine.
 include(FetchContent)
@@ -45,19 +58,30 @@ if(WIN32)
 endif()
 
 add_library(obf_render STATIC engine/render.cpp)
-target_link_libraries(obf_render PUBLIC obf PRIVATE PkgConfig::EPOXY)
+if(ANDROID)
+  target_link_libraries(obf_render PUBLIC obf PRIVATE GLESv3 EGL)
+else()
+  target_link_libraries(obf_render PUBLIC obf PRIVATE PkgConfig::EPOXY)
+endif()
 
-add_executable(obf_mapview engine/mapview.cpp)
-target_link_libraries(obf_mapview PRIVATE obf_render PkgConfig::SDL2)
+if(ANDROID)
+  # libmain.so: the game window, started by SDLActivity (android/java/.../MainActivity.java)
+  add_library(main SHARED engine/mapview.cpp)
+  target_include_directories(main PRIVATE "${SDL2_DIR}/include/SDL2")
+  target_link_libraries(main PRIVATE obf_render ${SDL2_LIBRARY} GLESv3 log android)
+else()
+  add_executable(obf_mapview engine/mapview.cpp)
+  target_link_libraries(obf_mapview PRIVATE obf_render PkgConfig::SDL2)
 
-add_executable(obf_sim engine/sim.cpp)
-target_link_libraries(obf_sim PRIVATE obf)
+  add_executable(obf_sim engine/sim.cpp)
+  target_link_libraries(obf_sim PRIVATE obf)
 
-add_executable(obf_server engine/server.cpp)
-target_link_libraries(obf_server PRIVATE obf)
+  add_executable(obf_server engine/server.cpp)
+  target_link_libraries(obf_server PRIVATE obf)
 
-enable_testing()
-add_executable(test_engine engine/test_engine.cpp)
-target_link_libraries(test_engine PRIVATE obf)
-target_compile_options(test_engine PRIVATE -UNDEBUG)  # asserts must run in every build type
-add_test(NAME engine COMMAND test_engine)
+  enable_testing()
+  add_executable(test_engine engine/test_engine.cpp)
+  target_link_libraries(test_engine PRIVATE obf)
+  target_compile_options(test_engine PRIVATE -UNDEBUG)  # asserts must run in every build type
+  add_test(NAME engine COMMAND test_engine)
+endif()

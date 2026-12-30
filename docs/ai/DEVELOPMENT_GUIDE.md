@@ -24,6 +24,7 @@
 - Pushing a `v*` tag runs `.github/workflows/release.yml` on Windows: build, engine tests, then a zip (`obf_mapview.exe`, its DLLs and the MSVC runtime, `play.bat`, `server.bat` and `README.txt` from `dist/windows/`, the AGPL text and the third-party licences) attached to a **draft** release with `dist/release-notes.md`. A maintainer reads the draft and publishes it. Running the workflow by hand builds the zip as an artifact only.
 - Before tagging: the quality bar passes, `dist/release-notes.md` matches what the build does, and the zip has been tried once on Windows with a real install.
 - The zip never holds game data; bug reports come through `.github/ISSUE_TEMPLATE/bug_report.yml`, which asks for `play.log` or `server.log` (they carry player names, the second also IP addresses; the template says so).
+- Android APKs use the tag `vMAJOR.MINOR.PATCH-android` (for example `v0.4.0-android`); the APK from `android/build.sh` is attached to the release by hand, with notes in [android/README.md](../../android/README.md).
 
 ## Doc-sync
 

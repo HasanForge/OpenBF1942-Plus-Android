@@ -2,3 +2,6 @@ __pycache__/
 out/
 build*/
 docs/site/awesome/
+android/.build/
+android/.sdl2/
+android/*.apk
