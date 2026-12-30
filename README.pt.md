@@ -4,7 +4,7 @@
 
 ![Status: early prototype](https://img.shields.io/badge/status-early%20prototype-orange)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
-![Platform: Linux | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
+![Platform: Linux | Windows | Android](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-lightgrey)
 ![C++17 | OpenGL 3.3](https://img.shields.io/badge/C%2B%2B17-OpenGL%203.3-lightgrey)
 ![Battlefield 1942](https://img.shields.io/badge/Battlefield-1942-8a7a52)
 [![Docs](https://img.shields.io/badge/docs-online-f2b766)](https://opengameplus.github.io/OpenBF1942-Plus/)
@@ -58,9 +58,11 @@
 
 ## Como jogar
 
-**Windows:** baixe o zip em [Releases](https://github.com/OpenGamePlus/OpenBF1942-Plus/releases), descompacte-o e execute `play.bat`; na primeira vez ele pede a sua pasta do Battlefield 1942, a que contém `Mods/`. Ele abre o menu principal original: SINGLEPLAY → INSTANT BATTLE → um mapa → START. O `README.txt` do zip mostra como começar direto em um mapa. Problemas: [abra uma issue](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose) com o `play.log` que ele grava.
+**Windows:** baixe o zip em [Releases](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases), descompacte-o e execute `play.bat`; na primeira vez ele pede a sua pasta do Battlefield 1942, a que contém `Mods/`. Ele abre o menu principal original: SINGLEPLAY → INSTANT BATTLE → um mapa → START. O `README.txt` do zip mostra como começar direto em um mapa. Problemas: [abra uma issue](https://github.com/HasanForge/OpenBF1942-Plus-Android/issues/new/choose) com o `play.log` que ele grava.
 
-**O jogo original no nosso servidor** (procuram-se testadores): execute o `server.bat` do zip e depois, em um prompt de comando na sua pasta do Battlefield 1942, `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (de outro PC, o endereço do PC servidor). Use-o em casa ou com pessoas de confiança, não como servidor público. Uma pessoa jogou em Berlin, El Alamein, Midway e Kursk, com aviões e navios; outros mapas e vários jogadores ao mesmo tempo ainda não foram testados: [conte como foi](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues/new/choose), com o `server.log` que ele grava.
+**Android:** baixe `OpenBF1942-Plus-v0.4.0-android.apk` em [Releases](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases), instale no celular (arm64, Android 7.0 ou posterior), copie sua pasta do Battlefield 1942 para `/sdcard/Android/data/com.openbf1942.plus/files/BF1942` e abra o aplicativo. Ele abre o menu principal original; os controles de toque ainda não existem, então conecte um teclado, mouse ou controle. Detalhes e outras formas de começar: [android/README.md](android/README.md).
+
+**O jogo original no nosso servidor** (procuram-se testadores): execute o `server.bat` do zip e depois, em um prompt de comando na sua pasta do Battlefield 1942, `BF1942.exe +restart 1 +game bf1942 +joinServer 127.0.0.1:14567 +isInternet 0` (de outro PC, o endereço do PC servidor). Use-o em casa ou com pessoas de confiança, não como servidor público. Uma pessoa jogou em Berlin, El Alamein, Midway e Kursk, com aviões e navios; outros mapas e vários jogadores ao mesmo tempo ainda não foram testados: [conte como foi](https://github.com/HasanForge/OpenBF1942-Plus-Android/issues/new/choose), com o `server.log` que ele grava.
 
 **A partir do código** (Linux, Windows): compile o motor (veja [Compilação](#compilação)) e aponte-o para essa pasta:
 
@@ -102,7 +104,7 @@ A ordem, com os motivos e os critérios de saída, está em [docs/roadmap/roadma
 
 ## Para colaboradores
 
-Todo tipo de ajuda conta: testar e relatar o que está errado, comparar com o jogo original, ou código. As [issues](https://github.com/OpenGamePlus/OpenBF1942-Plus/issues) têm rótulos por área (rendering, vehicles, bots, menus, network, platform); `good first issue` marca um bom lugar para começar. A documentação técnica, em inglês, começa em [docs/README.md](docs/README.md): formatos de arquivo, decisões de arquitetura e dívida conhecida. [AGENTS.md](AGENTS.md) é o ponto de entrada para agentes de programação com IA.
+Todo tipo de ajuda conta: testar e relatar o que está errado, comparar com o jogo original, ou código. As [issues](https://github.com/HasanForge/OpenBF1942-Plus-Android/issues) têm rótulos por área (rendering, vehicles, bots, menus, network, platform); `good first issue` marca um bom lugar para começar. A documentação técnica, em inglês, começa em [docs/README.md](docs/README.md): formatos de arquivo, decisões de arquitetura e dívida conhecida. [AGENTS.md](AGENTS.md) é o ponto de entrada para agentes de programação com IA.
 
 ## Compilação
 
@@ -116,6 +118,8 @@ ctest --test-dir build
 ```
 
 No Windows: MSVC (Visual Studio 2019 Build Tools ou posterior) com vcpkg; os comandos exatos estão no [SYSTEM_SUMMARY](docs/ai/SYSTEM_SUMMARY.md#commands).
+
+No Android: JDK 17, o SDK e o NDK do Android e o código-fonte do SDL2; `./android/build.sh` gera o APK assinado (veja [android/README.md](android/README.md)).
 
 <details>
 <summary><b>Ferramentas em Python</b></summary>

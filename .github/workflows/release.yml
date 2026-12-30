@@ -3,7 +3,7 @@ name: release
 # Run by hand (workflow_dispatch): the zip as a workflow artifact only.
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-android']  # Android tags have their own workflow: android-release.yml
   workflow_dispatch:
 permissions:
   contents: write

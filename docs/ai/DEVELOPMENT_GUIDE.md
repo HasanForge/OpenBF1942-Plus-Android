@@ -24,7 +24,7 @@
 - Pushing a `v*` tag runs `.github/workflows/release.yml` on Windows: build, engine tests, then a zip (`obf_mapview.exe`, its DLLs and the MSVC runtime, `play.bat`, `server.bat` and `README.txt` from `dist/windows/`, the AGPL text and the third-party licences) attached to a **draft** release with `dist/release-notes.md`. A maintainer reads the draft and publishes it. Running the workflow by hand builds the zip as an artifact only.
 - Before tagging: the quality bar passes, `dist/release-notes.md` matches what the build does, and the zip has been tried once on Windows with a real install.
 - The zip never holds game data; bug reports come through `.github/ISSUE_TEMPLATE/bug_report.yml`, which asks for `play.log` or `server.log` (they carry player names, the second also IP addresses; the template says so).
-- Android APKs use the tag `vMAJOR.MINOR.PATCH-android` (for example `v0.4.0-android`); the signed APK from `android/build.sh` is committed as `android/OpenBF1942-Plus.apk` and linked from the release notes, with install steps in [android/README.md](../../android/README.md).
+- Android APKs use the tag `vMAJOR.MINOR.PATCH-android` (for example `v0.4.0-android`) and are never a file in the tree: publishing such a release runs `.github/workflows/android-release.yml`, which builds the APK with `android/build.sh` (signed with `android/debug.keystore`) and attaches it as `OpenBF1942-Plus-<tag>.apk`. Running that workflow by hand with the tag attaches the APK to an existing release. Install steps: [android/README.md](../../android/README.md).
 
 ## Doc-sync
 

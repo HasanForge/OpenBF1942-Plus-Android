@@ -1,0 +1,37 @@
+name: android-release
+# Android APK attached to a GitHub release. A release whose tag ends in -android is published
+# (or the workflow is run by hand with a tag): the APK is built with android/build.sh and
+# uploaded as OpenBF1942-Plus-<tag>.apk, with the debug key in android/debug.keystore so the
+# same signature signs every build.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the APK to (for example v0.4.0-android)'
+        required: true
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'release' || endsWith(github.event.release.tag_name, '-android')
+    steps:
+      - uses: actions/checkout@v5
+      - name: SDL2 source
+        run: |
+          curl -sSLo sdl2.tar.gz https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.30.10.tar.gz
+          tar xzf sdl2.tar.gz
+          echo "SDL2_SRC=$PWD/SDL-release-2.30.10" >> "$GITHUB_ENV"
+      - name: Build APK
+        env:
+          KEYSTORE: ${{ github.workspace }}/android/debug.keystore
+        run: ./android/build.sh
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+        run: |
+          cp android/.build/OpenBF1942-Plus.apk "OpenBF1942-Plus-$TAG.apk"
+          gh release upload "$TAG" "OpenBF1942-Plus-$TAG.apk" --clobber

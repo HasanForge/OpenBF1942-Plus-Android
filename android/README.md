@@ -6,8 +6,9 @@ phone. Touch controls are not there yet: this build plays with a keyboard, mouse
 
 ## Install and run
 
-1. Build the APK with `android/build.sh` (see below), or download `OpenBF1942-Plus.apk` from the
-   release `v0.4.0-android` (the same file is in this folder).
+1. Download the APK `OpenBF1942-Plus-v0.4.0-android.apk` from the release
+   [v0.4.0-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.4.0-android),
+   or build it with `android/build.sh` (see below).
 2. Install it on the phone: `adb install OpenBF1942-Plus.apk`, or copy the APK to the phone
    and open it (allow "install unknown apps" for the file manager).
 3. Copy your own retail BF1942 install (the folder that holds `Mods/bf1942/init.con`) to the app's
@@ -47,6 +48,11 @@ The script builds SDL2 once into the android folder's `.sdl2` (or `SDL2_PREFIX`)
 (`libmain.so` from `engine/mapview.cpp` and the Jolt Physics dependency), then packages and signs
 the APK as `OpenBF1942-Plus.apk` in the android folder's `.build` folder. Set `BUILD_DIR` to build elsewhere.
 
+A release whose tag ends in `-android` is published: `.github/workflows/android-release.yml` runs
+this script on GitHub and attaches the APK to the release. It signs with `debug.keystore` from this
+folder (`KEYSTORE` overrides it), the same key as the v0.4.0-android build, so an update installs
+over an older build. The key is the usual Android debug key, not a secret.
+
 ## Files
 
 | File | Role |
@@ -55,4 +61,5 @@ the APK as `OpenBF1942-Plus.apk` in the android folder's `.build` folder. Set `B
 | `java/com/openbf1942/plus/MainActivity.java` | SDL activity; reads `args.txt` for the engine's arguments |
 | `res/values/` | app name and fullscreen theme |
 | `build.sh` | builds SDL2, the engine, and the signed APK |
+| `debug.keystore` | debug signing key (password `android`), shared so every build has the same signature |
 | `../engine/mapview.cpp` | `main()`: under `__ANDROID__` it fills in folder, mod, `--menu`, `--gles` when no arguments are given |

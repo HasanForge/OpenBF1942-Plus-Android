@@ -2,10 +2,16 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Android APK is a release asset; repository renamed OpenBF1942-Plus-Android
+
+- The APK left the tree: the GitHub release `v0.4.0-android` holds it as `OpenBF1942-Plus-v0.4.0-android.apk`. Publishing an Android release runs `.github/workflows/android-release.yml`, which builds the APK with `android/build.sh` and attaches it; `android/debug.keystore` keeps one signature, so updates install over older builds.
+- The repository is now `HasanForge/OpenBF1942-Plus-Android`; README and its five translations describe the Android port (download, data folder, no touch controls yet) and send releases and issues to the fork.
+- Open: touch controls.
+
 ## 2026-12-30 — Android runs on a phone; release v0.4.0-android
 
 - The maintainer installed the APK on an Android phone: the menu opens and the game plays. Touch controls are not in this build yet: it plays with a keyboard, mouse or gamepad.
-- The APK is committed as `android/OpenBF1942-Plus.apk` and linked from the GitHub release `v0.4.0-android` of the fork, with notes on installing and on the missing touch controls.
+- The APK was put in the tree and linked from the GitHub release `v0.4.0-android` of the fork, with notes on installing and on the missing touch controls; the stage above moves it to a release asset.
 - Next: touch controls (on-screen movement, look, fire and vehicle keys mapped into `GameInput` in `engine/mapview.cpp`).
 
 ## 2026-12-30 — Android APK
