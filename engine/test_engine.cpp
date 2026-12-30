@@ -1247,7 +1247,11 @@ int main() {
                         "ObjectTemplate.create PlayerControlObject Tank\nObjectTemplate.hasDynamicShadow 1\nObjectTemplate.addTemplate Pit\n"
                         "ObjectTemplate.addTemplate Cam\nObjectTemplate.setPosition 0/1/0\n";
         vfs.add("c.con", std::vector<uint8_t>(c.begin(), c.end()));
-        vfs.add("standardmesh/out_m1.sm", {0});
+        std::vector<uint8_t> lit(33, 0);
+        lit[0] = 10, lit[32] = 1;
+        vfs.add("standardmesh/out_m1.sm", lit);
+        vfs.add("texture/objectlightmaps/out_m1.tga", {0});
+        vfs.add("texture/objectlightmaps/1p_in_m1.tga", {0});
         vfs.add("standardmesh/1p_in_m1.sm", {0});
         Con con(vfs);
         con.run("c.con");
@@ -1255,6 +1259,7 @@ int main() {
         std::vector<Node> nodes;
         std::vector<DrawItem> items = build_object(con, vfs, "Tank", Mat4::identity(), skipped, nullptr, nullptr, false, &nodes);
         assert(items.size() == 2 && items[0].cockpit == 1 && items[1].cockpit == 2);
+        assert(items[0].lightmap == "texture/objectlightmaps/out_m1.tga" && items[1].lightmap.empty());  // only where the mesh says so
         assert(items[0].casts && items[1].casts);  // the vehicle says it for its parts
         assert(!build_object(con, vfs, "Pit", Mat4::identity(), skipped)[0].casts);
         assert(items[0].uv_speed[0] == -0.006f && items[1].uv_speed[0] == 0);  // a track's texture, its own geometry's only

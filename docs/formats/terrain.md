@@ -64,7 +64,7 @@ Read in the Mac client (`WaterPatch`, `PatchShaderBuilder`, `PatchTerrainShader:
 - TGA type 1: 8-bit indices with an embedded 24-bit palette, 128² or 256².
 - Sampled with the mesh's second UV set (`.sm` stride 40). Lightmaps average 0.13–0.21 in brightness (Wake, El Alamein, Berlin, Bocage), and the texture is multiplied by 2 × lightmap instead of the sun term (`D3DTOP_MODULATE2X`, Mac client `StandardMeshShader::beginPass`).
 - Their colours come from `palette.pal` next to them: RIFF `PAL `, 256 entries of red, green, blue, unused from byte 24 (`StandardMeshRenderer::loadLightmapPalette`, Mac client). The TGA's own palette is a gray ramp, so the pixel is the index. Every level with lightmaps in the three mods has one; Berlin's goes from violet shadows to warm light. Berlin, same place as an original capture: a pillar in the shadow 46/41/40 against 46/41/41 (45/44/41 with the gray ramp), a facade 54/49/47 against 53/48/45.
-- `Texture/ObjectLightmaps/<geometry file>.tga` belongs to the mesh wherever it stands: six ship hulls. Not used by the viewer.
+- `Texture/ObjectLightmaps/<geometry file>.tga` belongs to the mesh wherever it stands, before any of the level's: used by the four ship hulls whose mesh says it has a lightmap (Fletcher, Hatsuzuki, Prince of Wales, Shokaku); Enterprise and Yamato have the file but not the coordinates. No palette of the level's applies: it keeps its own grays (`BStandardMeshTemplate::load`, Mac client).
 
 ## Objects in the shadow (`LightmapShadowBits.lsb`)
 

@@ -16,7 +16,7 @@ struct DrawItem {
     // AnimatedMesh only: .skn path, skeleton (.ske) and animation state, inherited from the owning templates.
     std::string skin, skeleton;
     std::vector<std::string> states;  // by setAnimationState index (soldiers: 0 lower body, 1 upper body)
-    std::string lightmap;  // static .sm only: <level>/objectlightmaps/<file>_<x>-<y>-<z>.tga, if present
+    std::string lightmap;  // <level>/objectlightmaps/<file>_<x>-<y>-<z>.tga for what stands still, a ship's hull's own
     std::string owner;     // lower-case name of the object template that holds the geometry
     bool spawned = false;  // placed by an ObjectSpawner (a vehicle), not part of the static level
     int spawn = -1;        // index into build_scene's spawn points, if spawned

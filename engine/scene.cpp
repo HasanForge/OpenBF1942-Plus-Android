@@ -73,6 +73,12 @@ struct Builder {
                 if (type == "animatedmesh" && (!vfs.has(skin) || !vfs.has(anim.skeleton))) skin.clear();
                 std::string lm = con.level_dir + "/objectlightmaps/" + file + "_" + anim.root_pos + ".tga";
                 if (type != "standardmesh" || anim.root_pos.empty() || !vfs.has(lm)) lm.clear();
+                // a ship's hull brings its own, if the mesh says it has the uv for it (the byte version 10 adds)
+                const std::string own = "texture/objectlightmaps/" + file + ".tga";
+                if (type == "standardmesh" && vfs.has(own)) {
+                    const std::vector<uint8_t> sm = vfs.read(p);
+                    if (sm.size() > 32 && sm[0] == 10 && sm[32]) lm = own;
+                }
                 return void(out.push_back({p, world, type == "animatedmesh" ? skin : "", anim.skeleton, anim.states, lm, owner, anim.spawned, anim.spawn, anim.bone, team, {}, {}, anim.cockpit}));
             }
         ++skipped["missing mesh file"];

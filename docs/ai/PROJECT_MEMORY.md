@@ -2,6 +2,10 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Four ships wear their own lightmaps
+
+- `Texture/ObjectLightmaps` belongs to hulls whose mesh sets the byte version 10 adds: Fletcher, Hatsuzuki, Prince of Wales, Shokaku ([terrain.md](../formats/terrain.md#object-lightmaps-mapobjectlightmaps)). Checked by eye on Midway and Guadalcanal: the island's shadow lies on the Shokaku's deck.
+
 ## 2026-12-30 — Metal and glass mirror the level's sky
 
 - `envmap` materials blend with the level's cube by their texture's alpha, in the sun only ([sm.md](../formats/sm.md#shader-file-rs)). Its orientation is checked against the sun's direction in the data; not compared with an original capture.
