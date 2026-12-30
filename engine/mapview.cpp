@@ -532,6 +532,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                      "  --friendly-fire: percent of damage dealt to your own team (game.server*FriendlyFire*; default 100)\n"
                      "  --max-players: players including you, the rest bots, both teams alike (game.serverMaxPlayers; 2-64, default 32)\n"
                      "  --rounds: rounds on each level before the next (game.serverNumberOfRounds; default 1, -1 the same level forever)\n"
+                     "  --render-scale: size of the 3D scene target, 0.25 to 1 (default 1; Android 0.75); the HUD stays sharp\n"
                      "  --touch: the Android touch controls on a desktop screen: the mouse is one finger (keyboard still works)\n");
         return 2;
     }
@@ -541,6 +542,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     std::string mode = "conquest", soldier, drive, play;
     bool gles = false;       // --gles: OpenGL ES 3.0 instead of desktop GL 3.3
     bool touch_opt = false;  // --touch: the Android touch controls on a desktop screen, the mouse as one finger
+    float render_scale = 1.0f;  // --render-scale: the 3D scene at this share of the window (phones: 0.75)
+#ifdef __ANDROID__
+    render_scale = 0.75f;
+#endif
     bool look_demo = false;  // --shot vehicle demo: keep the gun straight ahead (--fire-ahead)
     int kit = 1;             // --kit: 0 scout, 1 assault, 2 anti-tank, 3 medic, 4 engineer
     int skirmish[4] = {};    // --skirmish: skill, ratio, lives, percentage of bots
@@ -567,6 +572,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             gles = true;
         }
         else if (!std::strcmp(argv[i], "--touch")) touch_opt = true;
+        else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) render_scale = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.25f, 1.0f);
         else if (!std::strcmp(argv[i], "--kit") && i + 1 < argc) kit = std::clamp(std::atoi(argv[++i]), 0, 4);
         else if (!std::strcmp(argv[i], "--score-limit") && i + 1 < argc) score_limit = std::max(0, std::atoi(argv[++i]));
         else if ((!std::strcmp(argv[i], "--maplist") || !std::strcmp(argv[i], "--rounds")) && i + 1 < argc) rotate = true, ++i;
@@ -708,6 +714,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     Window window(gles, W, H, !shot.empty());
     SDL_Window* win = window.win;
     Renderer renderer(vfs, con, hm, info, scene, objects);
+    renderer.set_render_scale(render_scale);
     stage();
     loading.reset();
     game.print_weapon();

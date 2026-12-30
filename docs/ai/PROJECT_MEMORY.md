@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Faster 3D on Android (0.5.1-android)
+
+- The maintainer reported lag on the phone. `Renderer::set_render_scale` (`--render-scale`, 0.25 to 1; Android starts at 0.75) draws the 3D scene into an offscreen colour + depth target at that share of the window and stretches it with one quad; the HUD and touch buttons stay at full size.
+- `render.cpp` now culls scene items and skinned meshes outside the camera's view (frustum planes from the view-projection, mesh bounding sphere), skips CPU skinning and normals for soldiers out of view or past 300 m, reuses the normals buffer, and caches uniform locations (no `glGetUniformLocation` inside draws or per caster).
+- Not checked on a phone: frame-rate gain is unmeasured; the offscreen path and the culling were only compiled (Android NDK and desktop) and the desktop tests pass (`engine tests ok`). Version `0.5.1-android`, versionCode 3.
+
 ## 2026-12-30 — Touch controls (0.5.0-android)
 
 - `engine/touch.h` and `engine/touch.cpp` add the Android touch controls: a floating move stick on the left half, look drag on the right and 12 icon buttons; a finger keeps the zone it went down on until it lifts. `mapview.cpp` merges them into `GameInput` (Fire, Zoom, Crouch, Lie, Run toggle of slow walk, Jump, Reload, Use, Switch as a one-frame pulse, Map, Scores; the stick adds to forward/right; the drag adds to mouse motion; Menu opens the pause menu) and, in live play on Android, turns the touch-to-mouse pointer off (menus and the spawn screen keep it). Unit tested: layout at 16:9, a phone and 4:3, multi-touch zones, stick clamp, look drag, the quads.

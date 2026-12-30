@@ -328,6 +328,7 @@ struct GpuMesh {
     std::vector<Part> parts;
     bool blends = false;  // any part does
     float lo[3] = {}, size[3] = {};  // its box: least corner and sides
+    float radius = 0;    // bounding sphere: half the box's diagonal, for view culling
 };
 
 // One VBO (10 floats: pos, normal, uv, sprite corner) and one index buffer per mesh file.
@@ -392,6 +393,7 @@ std::unique_ptr<GpuMesh> upload_sm(const SmMesh& m, const std::string& path, con
         for (size_t v = k; v < verts.size(); v += 10) lo = std::min(lo, verts[v]), hi = std::max(hi, verts[v]);
         g->lo[k] = lo, g->size[k] = hi - lo;
     }
+    g->radius = 0.5f * std::sqrt(g->size[0] * g->size[0] + g->size[1] * g->size[1] + g->size[2] * g->size[2]);
     if (keep_vertices) *keep_vertices = std::move(verts);
     if (keep_indices) *keep_indices = idx;
     if (!m.collision.empty()) {  // edges of the collision block physics uses (the last), same 10-float layout
@@ -447,6 +449,12 @@ std::unique_ptr<GpuMesh> upload_tm(const TmMesh& m, Textures& tex) {
             g->parts.push_back({tex.get(p.texture), static_cast<GLsizei>(count), static_cast<size_t>(p.first) * 4});
         }
     upload_buffers(*g, m.vertices, idx);
+    if (!m.vertices.empty()) {  // bounding sphere, for view culling
+        float lo[3] = {m.vertices[0], m.vertices[1], m.vertices[2]}, hi[3] = {lo[0], lo[1], lo[2]};
+        for (size_t v = 0; v + 2 < m.vertices.size(); v += 10)
+            for (int k = 0; k < 3; ++k) lo[k] = std::min(lo[k], m.vertices[v + k]), hi[k] = std::max(hi[k], m.vertices[v + k]);
+        g->radius = 0.5f * std::sqrt((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
+    }
     return g;
 }
 
@@ -500,6 +508,15 @@ struct Renderer::Impl {
     float shade_of(const std::vector<DrawItem>& scene, size_t i, float now);
     std::multimap<size_t, std::pair<Mat4, size_t>> held;  // this frame's held-weapon parts and whose body; a networked game shares a model between soldiers
     GLint u_scroll = -1, u_sprite = -1, u_has_lm = -1, u_vp = -1, u_model = -1, u_mode = -1, u_right = -1, u_cam = -1;
+    // Uniforms looked up once: glGetUniformLocation per draw call is slow on phone drivers.
+    GLint u_casters = -1, u_shade = -1, u_mirror = -1, u_opacity = -1, u_unlit = -1, u_ref = -1, u_mat_diffuse = -1, u_mat_specular = -1;
+    GLint u_water_shift = -1, u_water_tile = -1, u_water_light = -1, u_water_specular = -1, u_tint = -1;
+    GLint u_caster[10] = {}, u_caster_alpha[10] = {};
+    // 3D scene at render_scale < 1: drawn into this target, then one stretched quad covers the window.
+    float render_scale = 1.0f;
+    GLuint scene_fbo = 0, scene_tex = 0, scene_depth = 0, up_prog = 0, up_vao = 0, up_vbo = 0;
+    int scene_w = 0, scene_h = 0;
+    void upscale(int W, int H, GLuint target_fbo);
     const Vfs& vfs;
 
     Impl(const Vfs& vfs, Con& con, const Heightmap& hm, const TerrainInfo& info, const std::vector<DrawItem>& scene, bool objects);
@@ -530,7 +547,6 @@ struct Renderer::Impl {
 // loaded on first use. Drawn with the main program, current view-projection.
 void Renderer::Impl::draw_meshes(const std::vector<MeshParticle>& ms) {
     if (ms.empty()) return;
-    GLint u_tint = glGetUniformLocation(prog, "tint");
     glUniform1i(u_mode, 6);
     glUniform1i(u_sprite, 0);
     glUniform1i(u_has_lm, 0);
@@ -548,7 +564,7 @@ void Renderer::Impl::draw_meshes(const std::vector<MeshParticle>& ms) {
         glUniformMatrix4fv(u_model, 1, GL_FALSE, mp.world.m);
         glUniform4f(u_tint, mp.rgba[0], mp.rgba[1], mp.rgba[2], mp.rgba[3]);
         glBindVertexArray(g->vao);
-        glUniform3f(glGetUniformLocation(prog, "shade"), 1, 1, 1);  // shortcut: rounds and debris are not dimmed in the shadow
+        glUniform3f(u_shade, 1, 1, 1);  // shortcut: rounds and debris are not dimmed in the shadow
         for (auto& p : g->parts) {
             if (p.blend) glEnable(GL_BLEND), glDepthMask(GL_FALSE), glBlendFunc(GL_SRC_ALPHA, p.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
             glBindTexture(GL_TEXTURE_2D, p.tex);
@@ -1039,6 +1055,17 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     u_scroll = glGetUniformLocation(prog, "scroll"), u_sprite = glGetUniformLocation(prog, "sprite"), u_has_lm = glGetUniformLocation(prog, "has_lm");
     u_vp = glGetUniformLocation(prog, "vp"), u_model = glGetUniformLocation(prog, "model"), u_mode = glGetUniformLocation(prog, "mode"),
     u_right = glGetUniformLocation(prog, "cam_right"), u_cam = glGetUniformLocation(prog, "cam_pos");
+    u_casters = glGetUniformLocation(prog, "casters"), u_shade = glGetUniformLocation(prog, "shade"), u_mirror = glGetUniformLocation(prog, "mirror");
+    u_opacity = glGetUniformLocation(prog, "opacity"), u_unlit = glGetUniformLocation(prog, "unlit"), u_ref = glGetUniformLocation(prog, "alpha_ref");
+    u_mat_diffuse = glGetUniformLocation(prog, "mat_diffuse"), u_mat_specular = glGetUniformLocation(prog, "mat_specular");
+    u_water_shift = glGetUniformLocation(prog, "water_shift"), u_water_tile = glGetUniformLocation(prog, "water_tile");
+    u_water_light = glGetUniformLocation(prog, "water_light"), u_water_specular = glGetUniformLocation(prog, "water_specular");
+    u_tint = glGetUniformLocation(prog, "tint");
+    for (int i = 0; i < 10; ++i) {
+        const std::string at = "[" + std::to_string(i) + "]";
+        u_caster[i] = glGetUniformLocation(prog, ("caster" + at).c_str());
+        u_caster_alpha[i] = glGetUniformLocation(prog, ("caster_alpha" + at).c_str());
+    }
     {
         float l = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
         // sky.sunLightDirectionVec points at the sun (RenderSetup::renderWorld lights along its negative); the shadows
@@ -1174,9 +1201,8 @@ int Renderer::Impl::cast_shadows(const std::vector<DrawItem>& scene, const std::
             for (auto& p : item_mesh[i]->parts)
                 if (!p.blend) glDrawElements(GL_TRIANGLES, p.count, GL_UNSIGNED_INT, reinterpret_cast<void*>(p.offset));
         }
-        const std::string at = "[" + std::to_string(n) + "]";
-        glUniformMatrix4fv(glGetUniformLocation(prog, ("caster" + at).c_str()), 1, GL_FALSE, m.m);
-        glUniform1f(glGetUniformLocation(prog, ("caster_alpha" + at).c_str()), alpha);
+        glUniformMatrix4fv(u_caster[n], 1, GL_FALSE, m.m);
+        glUniform1f(u_caster_alpha[n], alpha);
         ++n;
     }
     glEnable(GL_DEPTH_TEST);
@@ -1185,12 +1211,81 @@ int Renderer::Impl::cast_shadows(const std::vector<DrawItem>& scene, const std::
     return n;
 }
 
+// One stretched quad: the scene target fills the window at W x H. Depth test and blending off, the main program
+// and terrain VAO back on for the next frame.
+void Renderer::Impl::upscale(int W, int H, GLuint target_fbo) {
+    if (!up_prog) {
+        static const char* vs = R"(#version 330 core
+layout(location = 0) in vec2 pos;
+out vec2 uv;
+void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); })";
+        static const char* fs = R"(#version 330 core
+in vec2 uv;
+uniform sampler2D tex;
+out vec4 o;
+void main() { o = texture(tex, uv); })";
+        up_prog = glCreateProgram();
+        glAttachShader(up_prog, compile(GL_VERTEX_SHADER, vs));
+        glAttachShader(up_prog, compile(GL_FRAGMENT_SHADER, fs));
+        glLinkProgram(up_prog);
+        glGenVertexArrays(1, &up_vao);
+        glBindVertexArray(up_vao);
+        glGenBuffers(1, &up_vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, up_vbo);
+        const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+        glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, nullptr);
+        glEnableVertexAttribArray(0);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo);
+    glViewport(0, 0, W, H);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glUseProgram(up_prog);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, scene_tex);
+    glUniform1i(glGetUniformLocation(up_prog, "tex"), 0);
+    glBindVertexArray(up_vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glEnable(GL_DEPTH_TEST);
+    glUseProgram(prog);
+    glBindVertexArray(vao);
+}
+
 void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam, int W, int H, float seconds, bool show_collision,
                           const std::vector<float>& projectiles, const std::vector<SoldierView>& soldiers, const std::vector<Sprite>& sprites,
                           const std::vector<MeshParticle>& fx_meshes) {
     const Mat4 identity = Mat4::identity();
     fx1p->step(fx1p_clock < 0 ? 0.0f : std::clamp(seconds - fx1p_clock, 0.0f, 0.1f));
     fx1p_clock = seconds;
+    // render_scale < 1: the scene goes to a smaller offscreen target, stretched to the window at the end.
+    const int outW = W, outH = H;
+    GLint target_fbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target_fbo);
+    const bool use_scene_fbo = render_scale < 0.999f && outW > 1 && outH > 1;
+    if (use_scene_fbo) {
+        const int sw = std::max(1, static_cast<int>(std::lround(static_cast<float>(outW) * render_scale)));
+        const int sh = std::max(1, static_cast<int>(std::lround(static_cast<float>(outH) * render_scale)));
+        if (!scene_fbo) glGenFramebuffers(1, &scene_fbo), glGenTextures(1, &scene_tex), glGenRenderbuffers(1, &scene_depth);
+        if (sw != scene_w || sh != scene_h) {  // the window changed size: new target
+            glBindTexture(GL_TEXTURE_2D, scene_tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sw, sh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindRenderbuffer(GL_RENDERBUFFER, scene_depth);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, sw, sh);
+            glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene_tex, 0);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, scene_depth);
+            scene_w = sw, scene_h = sh;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo);
+        glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D, 0);  // the target texture must not stay bound while drawn into
+        W = scene_w, H = scene_h;
+    }
         glViewport(0, 0, W, H);
         glClearColor(fogc[0], fogc[1], fogc[2], 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1198,6 +1293,23 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         Mat4 vp = perspective(cam.fov, static_cast<float>(W) / static_cast<float>(H), 0.1f, std::max(ws * 2, 4000.0f)) *
                   view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch);
         glUniformMatrix4fv(u_vp, 1, GL_FALSE, vp.m);
+        // The view frustum's six planes, from vp: row 3 + / - rows 0..2 (column-major array: element row r, column c = m[c * 4 + r]).
+        float planes[6][4];
+        for (int p = 0; p < 6; ++p) {
+            const int r = p / 2, s = p & 1 ? -1 : 1;
+            float l = 0;
+            for (int c = 0; c < 4; ++c) {
+                planes[p][c] = vp.m[c * 4 + 3] + static_cast<float>(s) * vp.m[c * 4 + r];
+                if (c < 3) l += planes[p][c] * planes[p][c];
+            }
+            l = std::sqrt(std::max(l, 1e-12f));
+            for (int c = 0; c < 4; ++c) planes[p][c] /= l;
+        }
+        const auto in_view = [&](const float* c, float radius) {
+            for (int p = 0; p < 6; ++p)
+                if (planes[p][0] * c[0] + planes[p][1] * c[1] + planes[p][2] * c[2] + planes[p][3] < -radius) return false;
+            return true;
+        };
         glUniform3f(u_cam, cam.x, cam.y, cam.z);
         if (sky) {  // box around the camera, behind everything
             Mat4 m = translate(cam.x, cam.y, cam.z) * rotation_ypr(static_cast<float>(std::atof(sky_rot.c_str())), 0, 0);
@@ -1251,11 +1363,14 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             const float n = static_cast<float>(an.frames);
             return once ? std::clamp(cycles, 0.0f, 1.0f) * std::max(n - 1.01f, 0.0f) : (cycles - std::floor(cycles)) * n;
         };
-        std::vector<float> skinned, verts10;
+        std::vector<float> skinned, verts10, acc;
         for (auto& a : animated) {
             if (a.anims.empty()) continue;
-            float dx = scene[a.item].world.m[12] - cam.x, dz = scene[a.item].world.m[14] - cam.z;
+            const float* wp = scene[a.item].world.m + 12;
+            float dx = wp[0] - cam.x, dz = wp[2] - cam.z;
             if (dx * dx + dz * dz > 300.f * 300.f) continue;
+            // behind the camera or outside the view: keep the last pose, skip the CPU skinning and normals until seen again
+            if (!in_view(wp, 4.0f)) continue;
             std::vector<const Animation*> list;
             for (auto& an : a.anims) list.push_back(an.get());
             std::vector<float> frames(list.size(), 0.0f);
@@ -1274,7 +1389,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             verts10 = a.base;
             for (size_t v = 0; v < skinned.size() / 3; ++v) std::memcpy(&verts10[v * 10], &skinned[v * 3], 12);
             // Smooth normals of the posed mesh: area-weighted face normals summed per welded vertex.
-            std::vector<float> acc(skinned.size(), 0.0f);
+            acc.assign(skinned.size(), 0.0f);
             for (size_t t = 0; t + 2 < a.idx.size(); t += 3) {
                 uint32_t i0 = a.idx[t], i1 = a.idx[t + 1], i2 = a.idx[t + 2];
                 if ((static_cast<size_t>(std::max({i0, i1, i2})) + 1) * 3 > skinned.size()) continue;
@@ -1342,7 +1457,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         }
 
         // The ground, once the soldiers are posed: their shadows fall on it.
-        glUniform1i(glGetUniformLocation(prog, "casters"), cast_shadows(scene, soldiers, cam));
+        glUniform1i(u_casters, cast_shadows(scene, soldiers, cam));
         glUniformMatrix4fv(u_vp, 1, GL_FALSE, vp.m);
         glUniformMatrix4fv(u_model, 1, GL_FALSE, identity.m);
         glUniform1i(u_mode, 0);
@@ -1362,11 +1477,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         // with the world's field of view so it frames the scene.
         for (size_t i = 0; i < scene.size(); ++i)
             if (scene[i].cockpit == 2 && scene[i].world.m[13] > -5000) overlay[i] = 1, fov1p = fov1p > 0 ? fov1p : 1.0f;
-        const GLint u_shade = glGetUniformLocation(prog, "shade");
-        const GLint u_mirror = glGetUniformLocation(prog, "mirror"), u_opacity = glGetUniformLocation(prog, "opacity");
         glActiveTexture(GL_TEXTURE7), glBindTexture(GL_TEXTURE_CUBE_MAP, surroundings), glActiveTexture(GL_TEXTURE0);
-        const GLint u_unlit = glGetUniformLocation(prog, "unlit"), u_ref = glGetUniformLocation(prog, "alpha_ref"),
-                    u_mat_diffuse = glGetUniformLocation(prog, "mat_diffuse"), u_mat_specular = glGetUniformLocation(prog, "mat_specular");
         auto draw_at = [&](size_t i, const Mat4& at, size_t whose, bool blended) {
             const DrawItem& item = scene[i];
             float dx = at.m[12] - cam.x, dy = at.m[13] - cam.y, dz = at.m[14] - cam.z;
@@ -1374,6 +1485,10 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             if (!item_mesh[i] || !item_mesh[i]->vao) return;
             const GpuMesh& g = *item_mesh[i];
             if (blended && !g.blends) return;
+            // outside the camera's view: no draw call (bounding sphere: the mesh's box, scaled by the matrix)
+            float sq = 0;
+            for (int k : {0, 1, 2, 4, 5, 6, 8, 9, 10}) sq += at.m[k] * at.m[k];
+            if (!in_view(&at.m[12], g.radius * std::sqrt(sq) + 0.05f)) return;
             glUniform1i(u_mode, item.skin.empty() ? 2 : 3);
             glUniform1i(u_sprite, item.mesh.size() > 3 && item.mesh.compare(item.mesh.size() - 3, 3, ".tm") == 0);
             GLuint lm = item.lightmap.empty() ? 0 : textures->get(item.lightmap.substr(0, item.lightmap.size() - 4));
@@ -1437,10 +1552,10 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         if (water_count > 0) {
             float shift[6];
             for (int k = 0; k < 6; ++k) shift[k] = std::fmod(seconds * water_scroll[k], 1.0f);
-            glUniform2fv(glGetUniformLocation(prog, "water_shift"), 3, shift);
-            glUniform3fv(glGetUniformLocation(prog, "water_tile"), 1, water_tile);
-            glUniform3fv(glGetUniformLocation(prog, "water_light"), 1, water_light);
-            glUniform3fv(glGetUniformLocation(prog, "water_specular"), 1, water_specular);
+            glUniform2fv(u_water_shift, 3, shift);
+            glUniform3fv(u_water_tile, 1, water_tile);
+            glUniform3fv(u_water_light, 1, water_light);
+            glUniform3fv(u_water_specular, 1, water_specular);
             for (int k = 2; k >= 0; --k) glActiveTexture(k ? GL_TEXTURE3 + static_cast<GLenum>(k) : GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D, water_tex[k]);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glDrawArrays(GL_TRIANGLES, static_cast<GLint>(water_first), water_count);
@@ -1483,7 +1598,10 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             glBindVertexArray(vao);
             glUniformMatrix4fv(u_vp, 1, GL_FALSE, vp.m);
         }
+    if (use_scene_fbo) upscale(outW, outH, static_cast<GLuint>(target_fbo));
 }
+
+void Renderer::set_render_scale(float scale) { p_->render_scale = std::clamp(scale, 0.25f, 1.0f); }
 
 Renderer::Renderer(const Vfs& vfs, Con& con, const Heightmap& hm, const TerrainInfo& info, const std::vector<DrawItem>& scene, bool objects)
     : p_((std::printf("OpenGL: %s (%s)\n", reinterpret_cast<const char*>(glGetString(GL_VERSION)),

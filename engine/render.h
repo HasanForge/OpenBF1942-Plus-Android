@@ -29,6 +29,9 @@ public:
     void hud(const std::vector<HudQuad>& quads, int w, int h, const std::string& font_texture);
     void save_ppm(const std::string& path, int w, int h) const;
     const float* clear_colour() const;
+    // Scale of the 3D scene target, 0.25 to 1 (default 1). Below 1 the scene is drawn smaller into an offscreen
+    // target and stretched over the window; the HUD and the touch buttons stay at full size. Fewer pixels: faster on phones.
+    void set_render_scale(float scale);
 
 private:
     struct Impl;
