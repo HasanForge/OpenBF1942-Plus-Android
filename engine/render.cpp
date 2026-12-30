@@ -11,6 +11,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 
 #include "anim.h"
@@ -33,6 +34,17 @@ uniform mat4 model;
 uniform vec3 cam_right;
 uniform int sprite;  // 1 for tree meshes
 uniform vec2 scroll;  // a tank's track: how far its texture has moved
+uniform int mode;
+uniform vec3 cam_pos;
+uniform vec3 sun_dir;    // towards the sun
+uniform vec3 ambient;
+uniform vec3 skin_ambient;  // skinned meshes' own
+uniform vec3 diffuse;
+uniform vec3 specular;      // renderer.specularColor
+uniform vec3 shade;         // the shadow the object stands in: 1 none
+uniform vec3 mat_diffuse;   // the material's, from its .rs
+uniform vec4 mat_specular;  // colour, power; 0: none
+out vec3 light, shine;
 out vec3 wpos;
 out vec3 wnrm;
 out vec2 tuv;
@@ -46,6 +58,13 @@ void main() {
         wpos += (cam_right * corner.x - vec3(0.0, 1.0, 0.0) * corner.y) * s;
         wnrm = vec3(0.0, 1.0, 0.0);
     }
+    // Lit at the vertices, as Direct3D's fixed pipeline does.
+    vec3 n = normalize(wnrm);
+    float ndl = max(dot(n, sun_dir), 0.0);
+    // A skinned mesh's sun is dimmed by the shadow here, and all of its light once more below.
+    light = min(mode == 3 ? skin_ambient + diffuse * shade * ndl : ambient + diffuse * mat_diffuse * ndl, vec3(1.0));
+    shine = vec3(0.0);
+    if (mode == 2 && ndl > 0.0) shine = specular * mat_specular.rgb * pow(max(dot(n, normalize(normalize(cam_pos - wpos) + sun_dir)), 1e-4), mat_specular.a);
     tuv = uv + scroll;
     gl_Position = vp * vec4(wpos, 1.0);
 })";
@@ -55,6 +74,7 @@ in vec3 wpos;
 in vec3 wnrm;
 in vec2 tuv;
 in vec2 luv;
+in vec3 light, shine;
 uniform sampler2D lmap;
 uniform sampler2D detail;     // terrain detail texture (detailTexName), tiled
 uniform float detail_scale;   // repeats per metre; 0: none
@@ -71,11 +91,10 @@ uniform vec3 water_tile;     // repeats per 16 m: layer 1, layer 2, normal map
 uniform vec2 water_shift[3];
 uniform vec3 water_light, water_specular;
 uniform vec4 tint;  // mode 6: the particle's colour
-uniform vec3 sun_dir;    // towards the sun
-uniform vec3 ambient;
-uniform vec3 skin_ambient;  // skinned meshes' own
-uniform vec3 shade;         // the shadow the object stands in: 1 none
-uniform vec3 diffuse;
+uniform int sprite;
+uniform int unlit;          // the material's "lighting false"
+uniform float alpha_ref;    // the material's alphaTestRef
+uniform vec3 shade;
 uniform vec3 fog_color;
 uniform vec2 fog_range;  // start, end (metres)
 uniform vec3 cam_pos;
@@ -103,9 +122,8 @@ void main() {
     vec4 base;
     if (mode >= 2) {
         base = texture(tex, tuv);
-        // Fences, wire, foliage: cut-out by the full-size texture's alpha. Mipmapped alpha averages thin wire with the
-        // clear background and dropped barbed wire under the threshold beyond ~10 m.
-        if (textureLod(tex, tuv, 0.0).a < 0.5) discard;
+        // Foliage: cut out by the full-size texture's alpha; mipmapped, thin leaves fell under the threshold with distance.
+        if (sprite == 1 ? textureLod(tex, tuv, 0.0).a < 0.5 : base.a <= alpha_ref) discard;
     } else {
         vec2 uv = clamp(wpos.xz / world, 0.0, 0.9999) * float(ntiles);
         ivec2 t = ivec2(floor(uv));
@@ -126,14 +144,10 @@ void main() {
         color = fogged(vec4(base.rgb, 1.0));
         return;
     }
-    vec3 n = normalize(wnrm);  // skinned meshes: smooth normals recomputed on the CPU from the posed mesh
-    // The original's texture stages (StandardMeshShader::beginPass): D3DTOP_MODULATE2X with the vertex light, which
-    // stops at 1, or with the object lightmap.
-    float ndl = max(dot(n, sun_dir), 0.0);
-    // Standing in the terrain's shadow dims all of it (the original's texture factor), and a skinned mesh's sun once more.
-    vec3 light = 2.0 * min(mode == 3 ? skin_ambient + diffuse * shade * ndl : ambient + diffuse * ndl, vec3(1.0)) * shade;
-    if (has_lm == 1) light = texture(lmap, luv).rgb * lm_scale;  // baked object lighting replaces the sun term
-    color = fogged(vec4(base.rgb * light, 1.0));
+    // The original's texture stages (StandardMeshShader::beginPass): D3DTOP_MODULATE2X with the vertex light or the
+    // object lightmap, times the shadow as texture factor; the shine is added after them, so no shadow dims it.
+    vec3 c = has_lm == 1 ? min(base.rgb * texture(lmap, luv).rgb * lm_scale, 1.0) : (unlit == 1 ? base.rgb : min(base.rgb * light * 2.0, 1.0)) * shade + shine;
+    color = fogged(vec4(c, base.a));
 })";
 
 // Anisotropic filtering (GL 4.6 core, EXT before): ground textures seen at grazing angles stay sharp, as in the original.
@@ -235,9 +249,13 @@ struct GpuMesh {
         GLuint tex;
         GLsizei count;
         size_t offset;  // bytes into the index buffer
-        bool blend = false, additive = false;  // .rs transparent; blendDest one (effect meshes only)
+        bool blend = false, additive = false;  // .rs transparent; blendDest one
+        bool depth = true, unlit = false;      // depthWrite; lighting false
+        float alpha_ref = 0;                   // alphaTestRef
+        float diffuse[3] = {1, 1, 1}, specular[4] = {0, 0, 0, 20};  // materialDiffuse; materialSpecular and its power
     };
     std::vector<Part> parts;
+    bool blends = false;  // any part does
     float size[3] = {};  // its box's sides
 };
 
@@ -280,9 +298,21 @@ std::unique_ptr<GpuMesh> upload_sm(const SmMesh& m, const std::string& path, con
         for (uint32_t i : sm_triangles(mat)) idx.push_back(base + i);
         auto s = shaders.find(lower(mat.name));
         GLuint t = s != shaders.end() && s->second.count("texture") ? tex.get(s->second.at("texture")) : tex.get("");
-        bool blend = s != shaders.end() && s->second.count("transparent") && lower(s->second.at("transparent")) == "true";
-        bool add = blend && s->second.count("blenddest") && lower(s->second.at("blenddest")) == "one";
-        g->parts.push_back({t, static_cast<GLsizei>(idx.size() - first), first * 4, blend, add});
+        GpuMesh::Part p{t, static_cast<GLsizei>(idx.size() - first), first * 4};
+        if (s != shaders.end()) {
+            const auto is = [&](const char* k, const char* v) { return s->second.count(k) && lower(s->second.at(k)) == v; };
+            const auto numbers = [&](const char* k, float* v, int n) {
+                if (!s->second.count(k)) return;
+                std::istringstream in(s->second.at(k));
+                for (float x; n-- > 0 && in >> x;) *v++ = x;
+            };
+            p.blend = is("transparent", "true"), p.additive = p.blend && is("blenddest", "one"), p.depth = !is("depthwrite", "false"), p.unlit = is("lighting", "false");
+            if (!p.blend) numbers("alphatestref", &p.alpha_ref, 1);
+            numbers("materialdiffuse", p.diffuse, 3), numbers("materialspecularpower", p.specular + 3, 1);
+            if (is("lightingspecular", "true")) std::fill_n(p.specular, 3, 1.0f), numbers("materialspecular", p.specular, 3);
+        }
+        g->blends = g->blends || p.blend;
+        g->parts.push_back(p);
     }
     upload_buffers(*g, verts, idx);
     for (size_t k = 0; k < 3 && !verts.empty(); ++k) {
@@ -342,7 +372,7 @@ std::unique_ptr<GpuMesh> upload_tm(const TmMesh& m, Textures& tex) {
         for (auto& p : m.groups[gi]) {
             size_t count = static_cast<size_t>(p.count) * kTmIndicesPer[gi];
             if (p.first + count > idx.size()) throw std::runtime_error("TM: part outside index buffer");
-            g->parts.push_back({tex.get(p.texture), static_cast<GLsizei>(count), static_cast<size_t>(p.first) * 4, false, false});
+            g->parts.push_back({tex.get(p.texture), static_cast<GLsizei>(count), static_cast<size_t>(p.first) * 4});
         }
     upload_buffers(*g, m.vertices, idx);
     return g;
@@ -926,9 +956,11 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
         // baked into the colour tiles fall away from it.
         glUniform3f(glGetUniformLocation(prog, "sun_dir"), sun[0] / l, sun[1] / l, sun[2] / l);
         glUniform3f(glGetUniformLocation(prog, "ambient"), amb[0] + amb2[0], amb[1] + amb2[1], amb[2] + amb2[2]);
+        const auto spec = vec3_or(setting("renderer", "specularcolor"), 1, 1, 1);
         const auto skin = vec3_or(setting("renderer", "animatedmeshambientcolor"), amb[0], amb[1], amb[2]);
         glUniform3f(glGetUniformLocation(prog, "skin_ambient"), skin[0] + amb2[0], skin[1] + amb2[1], skin[2] + amb2[2]);
         glUniform3f(glGetUniformLocation(prog, "shade"), 1, 1, 1);
+        glUniform3f(glGetUniformLocation(prog, "specular"), spec[0], spec[1], spec[2]);
         glUniform3f(glGetUniformLocation(prog, "diffuse"), dif[0], dif[1], dif[2]);
         glUniform3f(glGetUniformLocation(prog, "fog_color"), fogc[0], fogc[1], fogc[2]);
         glUniform2f(glGetUniformLocation(prog, "fog_range"), fog_start, fog_end);
@@ -1145,12 +1177,15 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         for (size_t i = 0; i < scene.size(); ++i)
             if (scene[i].cockpit == 2 && scene[i].world.m[13] > -5000) overlay[i] = 1, fov1p = fov1p > 0 ? fov1p : 1.0f;
         const GLint u_shade = glGetUniformLocation(prog, "shade");
-        auto draw_at = [&](size_t i, const Mat4& at, size_t whose) {
+        const GLint u_unlit = glGetUniformLocation(prog, "unlit"), u_ref = glGetUniformLocation(prog, "alpha_ref"),
+                    u_mat_diffuse = glGetUniformLocation(prog, "mat_diffuse"), u_mat_specular = glGetUniformLocation(prog, "mat_specular");
+        auto draw_at = [&](size_t i, const Mat4& at, size_t whose, bool blended) {
             const DrawItem& item = scene[i];
             float dx = at.m[12] - cam.x, dz = at.m[14] - cam.z;
             if (dx * dx + dz * dz > 1500.f * 1500.f) return;  // shortcut: plain distance cull, no LOD
             if (!item_mesh[i] || !item_mesh[i]->vao) return;
             const GpuMesh& g = *item_mesh[i];
+            if (blended && !g.blends) return;
             glUniform1i(u_mode, item.skin.empty() ? 2 : 3);
             glUniform1i(u_sprite, item.mesh.size() > 3 && item.mesh.compare(item.mesh.size() - 3, 3, ".tm") == 0);
             GLuint lm = item.lightmap.empty() ? 0 : textures->get(item.lightmap.substr(0, item.lightmap.size() - 4));
@@ -1171,11 +1206,14 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             const bool rolls = item.uv[0] != 0 || item.uv[1] != 0;
             if (rolls) glUniform2f(u_scroll, item.uv[0], item.uv[1]);
             for (auto& p : g.parts) {
+                if (p.blend != blended) continue;
+                glUniform1i(u_unlit, p.unlit), glUniform1f(u_ref, p.alpha_ref), glUniform3fv(u_mat_diffuse, 1, p.diffuse), glUniform4fv(u_mat_specular, 1, p.specular);
+                if (blended) glDepthMask(p.depth ? GL_TRUE : GL_FALSE), glBlendFunc(GL_SRC_ALPHA, p.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
                 glBindTexture(GL_TEXTURE_2D, p.tex);
                 glDrawElements(GL_TRIANGLES, p.count, GL_UNSIGNED_INT, reinterpret_cast<void*>(p.offset));
             }
             if (rolls) glUniform2f(u_scroll, 0, 0);
-            if (show_collision && g.col_vao) {
+            if (show_collision && g.col_vao && !blended) {
                 glUniform1i(u_mode, 5);
                 glDisable(GL_DEPTH_TEST);
                 glBindVertexArray(g.col_vao);
@@ -1183,14 +1221,23 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
                 glEnable(GL_DEPTH_TEST);
             }
         };
-        auto draw_item = [&](size_t i) {
+        auto draw_item = [&](size_t i, bool blended) {
             auto [first, last] = held.equal_range(i);
-            if (first == last) draw_at(i, scene[i].world, i);
-            for (; first != last; ++first) draw_at(i, first->second.first, first->second.second);
+            if (first == last) draw_at(i, scene[i].world, i, blended);
+            for (; first != last; ++first) draw_at(i, first->second.first, first->second.second, blended);
+        };
+        auto draw_blended = [&](const std::vector<char>& which, char want) {  // glass, nets, wire: over the solid parts, farthest first
+            std::vector<std::pair<float, size_t>> order;
+            for (size_t i = 0; i < scene.size(); ++i)
+                if (which[i] == want && item_mesh[i] && item_mesh[i]->blends) order.push_back({-std::hypot(scene[i].world.m[12] - cam.x, scene[i].world.m[13] - cam.y, scene[i].world.m[14] - cam.z), i});
+            std::sort(order.begin(), order.end());
+            glEnable(GL_BLEND);
+            for (auto& [d, i] : order) draw_item(i, true);
+            glDisable(GL_BLEND), glDepthMask(GL_TRUE), glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         };
         glUniform1i(u_mode, 2);
         for (size_t i = 0; i < scene.size(); ++i)
-            if (!overlay[i]) draw_item(i);
+            if (!overlay[i]) draw_item(i, false);
 
         glUniformMatrix4fv(u_model, 1, GL_FALSE, identity.m);
         glBindVertexArray(vao);
@@ -1209,6 +1256,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
         glDisable(GL_BLEND);
+        draw_blended(overlay, 0);
         {  // tracers (setTracerTemplate rounds): Tracer_Projectile's TLight_m1, a 1 m glowing rod along z, trailing the
             // round, scaled by its tracerScaler 50 (shortcut: scaled whole; how the original applies the scaler is unread)
             static const std::string rod = "standardmesh/tlight_m1.sm";
@@ -1237,7 +1285,8 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             Mat4 vp1 = perspective(fov1p, static_cast<float>(W) / static_cast<float>(H), 0.05f, 50.0f) * view(cam.x, cam.y, cam.z, cam.yaw, cam.pitch);
             glUniformMatrix4fv(u_vp, 1, GL_FALSE, vp1.m);
             for (size_t i = 0; i < scene.size(); ++i)
-                if (overlay[i]) draw_item(i);
+                if (overlay[i]) draw_item(i, false);
+            draw_blended(overlay, 1);
             draw_meshes(fx1p->meshes());
             draw_sprites(fx1p->sprites(), cam, vp1);
             glBindVertexArray(vao);

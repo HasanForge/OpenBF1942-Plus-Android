@@ -71,3 +71,16 @@ subshader "<material name>" "StandardMesh/Default"
 ```
 
 `texture` has no extension; the file is `.dds` or `.tga` in the VFS. Other keys seen: `lightingSpecular`, `materialSpecular`, `materialSpecularPower`, `envmap`, `twosided`, `transparent`, `textureFade`, `depthWrite`, `alphaTestRef`, `blendSrc`, `blendDest`.
+
+How the original draws a material (`StandardMeshShaderBuilder::endShader`, `StandardMeshShader::beginPass`, Mac client); names in any case:
+
+| Setting | Default | Use |
+|---|---|---|
+| `lighting` | true | false: the texture as it is, only dimmed in the [shadow](terrain.md#objects-in-the-shadow-lightmapshadowbitslsb) |
+| `materialDiffuse` | 1 1 1 | times the sun's part of the light, not the ambient one |
+| `lightingSpecular`, `materialSpecular`, `materialSpecularPower` | false, 1 1 1, 20 | a shine, `renderer.specularColor` × `materialSpecular` × (N · half vector)^power at each vertex, added after the texture, so no shadow dims it; none on meshes with a lightmap or a skin |
+| `alphaTestRef` | 0 | texels whose alpha is not above it are left out; 0 where `transparent` |
+| `transparent`, `blendSrc`, `blendDest`, `depthWrite` | false, source alpha, 1 − source alpha, true | blended over the solid parts |
+| `envmap`, `textureFade`, `twosided` | false | not used by the viewer |
+
+The tip of a tank stopper in Berlin shines as in an original capture taken from the same place. Unverified: that the shine needs N · L above 0, and that transparent parts come after the water.

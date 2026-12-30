@@ -147,7 +147,7 @@ std::map<std::string, std::map<std::string, std::string>> rs_parse(const std::st
             v.erase(0, v.find_first_not_of(" \t\r\n"));
             v.erase(v.find_last_not_of(" \t\r\n") + 1);
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
-            props[k] = v;
+            props[lower(k)] = v;  // the original looks them up whatever their case
         }
         pos = close + 1;
     }

@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Materials drawn as their files say
+
+- Glass, nets and wire blend instead of being cut out at half alpha (a car's dusty windscreen was a stain with holes), metal shines, unlit materials stay unlit ([sm.md](../formats/sm.md#shader-file-rs)). Light is worked out at the vertices, as in the original. Checked by eye against the Berlin capture; tests, sweep clean.
+- `rs_parse` kept the names' case and the original ignores it: `blendDest` and `depthWrite` were never found.
+
 ## 2026-12-29 — Buildings lit in the level's own colours
 
 - The object lightmaps' colours are in `palette.pal`, one per level; the TGA files hold only a gray ramp, so every building stood in gray light ([terrain.md](../formats/terrain.md#object-lightmaps-mapobjectlightmaps)). Three facades in Berlin are now at 0.92 to 1.04 of an original capture. This closes the facade left open in the stage below.

@@ -370,7 +370,8 @@ int main() {
         strip.indices = {0, 1, 2, 3, 3, 4};
         auto tris = sm_triangles(strip);
         assert((tris == std::vector<uint32_t>{0, 1, 2, 2, 1, 3}));
-        auto rs = rs_parse("subshader \"Mat0\" \"StandardMesh/Default\"\n{\n\tlighting true;\n\ttexture \"texture/x_s\";\n}\n");
+        auto rs = rs_parse("subshader \"Mat0\" \"StandardMesh/Default\"\n{\n\tlighting true;\n\tdepthWrite false;\n\ttexture \"texture/x_s\";\n}\n");
+        assert(rs["mat0"]["depthwrite"] == "false");
         assert(rs["mat0"]["texture"] == "texture/x_s" && rs["mat0"]["shader"] == "StandardMesh/Default");
     }
 

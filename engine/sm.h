@@ -34,7 +34,7 @@ CollisionMesh collision_parse(const uint8_t* data, size_t size);
 SmMesh sm_parse(const std::vector<uint8_t>& data);  // throws std::runtime_error
 std::vector<uint32_t> sm_triangles(const SmMaterial& m);  // lists and strips -> triangle list
 
-// .rs: material name (lower) -> key -> value ("shader" holds the subshader type).
+// .rs: material name (lower) -> key (lower) -> value ("shader" holds the subshader type).
 std::map<std::string, std::map<std::string, std::string>> rs_parse(const std::string& text);
 
 }  // namespace obf
