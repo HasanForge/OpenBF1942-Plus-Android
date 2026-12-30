@@ -49,6 +49,11 @@ struct Builder {
         return t == s->second.end() ? nullptr : &t->second;
     }
 
+    bool casts(const std::string& name) const {
+        const ConObject* t = find("objecttemplate", name);
+        return t && std::any_of(t->props.begin(), t->props.end(), [](auto& p) { return p.first == "hasdynamicshadow" && !p.second.empty() && p.second[0] != "0"; });
+    }
+
     void geometry(const std::string& name, const Mat4& world, const Anim& anim, const std::string& owner, int team = 0) {
         const ConObject* g = find("geometrytemplate", name);
         if (!g) return void(++skipped["missing geometry template"]);
@@ -109,7 +114,7 @@ struct Builder {
             }
             const size_t first = out.size();
             object(pick, world, depth + 1, 0, spawned);
-            for (size_t i = first; i < out.size(); ++i) out[i].root = static_cast<int>(first);
+            for (size_t i = first; i < out.size(); ++i) out[i].root = static_cast<int>(first), out[i].casts = casts(pick);
             return;
         }
         for (auto& [k, a] : t->props) {
@@ -228,6 +233,7 @@ std::vector<DrawItem> build_object(const Con& con, const Vfs& vfs, const std::st
     b.wreck = wreck;
     b.follow_spawners = false;
     b.object(name, world, 0);
+    for (DrawItem& item : b.out) item.casts = b.casts(name);
     return std::move(b.out);
 }
 

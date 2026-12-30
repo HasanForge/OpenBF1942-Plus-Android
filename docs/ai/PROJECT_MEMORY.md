@@ -2,6 +2,10 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Vehicles and soldiers cast shadows on the ground
+
+- An outline per object seen from the sun, laid on the terrain, by the rule read in the Mac client ([terrain.md](../formats/terrain.md#shadows-of-what-moves)). Seen on soldiers, tanks and planes in El Alamein and Kursk, falling the same way as the baked shadows; also on GLES. Not compared with an original capture.
+
 ## 2026-12-29 — Materials drawn as their files say
 
 - Glass, nets and wire blend instead of being cut out at half alpha (a car's dusty windscreen was a stain with holes), metal shines, unlit materials stay unlit ([sm.md](../formats/sm.md#shader-file-rs)). Light is worked out at the vertices, as in the original. Checked by eye against the Berlin capture; tests, sweep clean.

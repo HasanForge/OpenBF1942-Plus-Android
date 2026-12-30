@@ -1244,7 +1244,7 @@ int main() {
                         "ObjectTemplate.create SimpleObject Int\nObjectTemplate.geometry 1P_In_M1\n"
                         "ObjectTemplate.create LodObject Pit\nObjectTemplate.addTemplate Ext\nObjectTemplate.addTemplate Int\n"
                         "ObjectTemplate.create Camera Cam\n"
-                        "ObjectTemplate.create PlayerControlObject Tank\nObjectTemplate.addTemplate Pit\n"
+                        "ObjectTemplate.create PlayerControlObject Tank\nObjectTemplate.hasDynamicShadow 1\nObjectTemplate.addTemplate Pit\n"
                         "ObjectTemplate.addTemplate Cam\nObjectTemplate.setPosition 0/1/0\n";
         vfs.add("c.con", std::vector<uint8_t>(c.begin(), c.end()));
         vfs.add("standardmesh/out_m1.sm", {0});
@@ -1255,6 +1255,8 @@ int main() {
         std::vector<Node> nodes;
         std::vector<DrawItem> items = build_object(con, vfs, "Tank", Mat4::identity(), skipped, nullptr, nullptr, false, &nodes);
         assert(items.size() == 2 && items[0].cockpit == 1 && items[1].cockpit == 2);
+        assert(items[0].casts && items[1].casts);  // the vehicle says it for its parts
+        assert(!build_object(con, vfs, "Pit", Mat4::identity(), skipped)[0].casts);
         assert(items[0].uv_speed[0] == -0.006f && items[1].uv_speed[0] == 0);  // a track's texture, its own geometry's only
         assert(nodes.size() == 5 && nodes[4].type == "camera" && nodes[4].depth == 1 && std::fabs(nodes[4].world.m[13] - 1) < 1e-6f);
     }

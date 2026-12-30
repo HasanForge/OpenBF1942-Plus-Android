@@ -797,7 +797,7 @@ void Game::add_vehicle(const std::string& name, Mat4 world, int team_on) {
     for (DrawItem& item : build_object(con, vfs, name, Mat4::identity(), skipped)) ++v.parts, item.root = static_cast<int>(v.first), scene.push_back(std::move(item));
     v.wreck_first = scene.size();
     for (DrawItem& item : build_object(con, vfs, name, Mat4::identity(), skipped, nullptr, nullptr, true))
-        ++v.wreck_parts, scene.push_back(std::move(item));
+        ++v.wreck_parts, item.root = static_cast<int>(v.wreck_first), scene.push_back(std::move(item));
     v.hp = def->hitpoints, v.material = def->material;
     v.loss.critical = template_number(name, "criticaldamage", v.loss.critical), v.loss.burning = template_number(name, "hplostwhilecriticaldamage", v.loss.burning);
     v.loss.upside_down = template_number(name, "hplostwhileupsidedown", v.loss.upside_down);

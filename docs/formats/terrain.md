@@ -88,6 +88,15 @@ How the original dims objects by it, read in the Mac client (`PatchTerrain::getI
 
 Berlin, same place as an original capture: a tank stopper in the shadow is 32/29/30 against the original's 34/32/31 (63/58/56 before); a soldier's back 25/23/20 against 15/14/11 (52/47/37 before), another soldier in another street.
 
+## Shadows of what moves
+
+Drawn, not stored. Read in the Mac client (`fx::ShadowManager`), drawn by the viewer:
+
+- Who: objects whose template says `ObjectTemplate.hasDynamicShadow 1` (planes, land vehicles, soldiers' bodies and weapons; no ship), within 50 m of the camera, 10 at most (`numberOfActiveShadows`).
+- Each gets a 128 × 128 picture of its outline seen from the sun, projected on the terrain alone: roofs, bridges and decks take none. The sun is raised to at least 0.8 in y first, so evening shadows stay short.
+- Black, opacity `Shadow.shadowColor` (0.3 to 0.6, one per level) × (1 − height over the ground / 10 m), fading over the last 5 m of distance.
+- Unverified: that a `shadowColor` of one number is an opacity (its reader is not in the decompiled code; two levels write three numbers, the viewer takes the first), and no original capture shows a shadow close enough to compare. The viewer takes the 10 nearest, the original the first it finds, and leaves out the player's own in first person, parachutes and thrown weapons.
+
 ## Material map (`Materialmap.raw`)
 
 `materialSize²` bytes, one `MaterialManager` id per cell (4 m on the maps checked), same row/column orientation as the heightmap: row = z, column = x (verified: on all 21 base maps none of the 791 spawn points and control points lies on material 7, while with the axes swapped up to all of them do). Every value on Wake, El Alamein and Berlin is a defined material: Wake is mostly 11 "Wet sand", El Alamein 10 "Dry sand" and 12 "Rock", Berlin 7 "Reserved (Outside map)".
