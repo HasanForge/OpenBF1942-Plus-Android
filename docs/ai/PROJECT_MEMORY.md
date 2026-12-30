@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Metal and glass mirror the level's sky
+
+- `envmap` materials blend with the level's cube by their texture's alpha, in the sun only ([sm.md](../formats/sm.md#shader-file-rs)). Its orientation is checked against the sun's direction in the data; not compared with an original capture.
+- Clouds and sun flares are closed: the scripts name them, but no mod has the geometry or the textures ([terrain.md](../formats/terrain.md#in-the-scripts-but-never-drawn)).
+
 ## 2026-12-30 — Vehicles and soldiers cast shadows on the ground
 
 - An outline per object seen from the sun, laid on the terrain, by the rule read in the Mac client ([terrain.md](../formats/terrain.md#shadows-of-what-moves)). Seen on soldiers, tanks and planes in El Alamein and Kursk, falling the same way as the baked shadows; also on GLES. Not compared with an original capture.

@@ -81,6 +81,9 @@ How the original draws a material (`StandardMeshShaderBuilder::endShader`, `Stan
 | `lightingSpecular`, `materialSpecular`, `materialSpecularPower` | false, 1 1 1, 20 | a shine, `renderer.specularColor` × `materialSpecular` × (N · half vector)^power at each vertex, added after the texture, so no shadow dims it; none on meshes with a lightmap or a skin |
 | `alphaTestRef` | 0 | texels whose alpha is not above it are left out; 0 where `transparent` |
 | `transparent`, `blendSrc`, `blendDest`, `depthWrite` | false, source alpha, 1 − source alpha, true | blended over the solid parts |
-| `envmap`, `textureFade`, `twosided` | false | not used by the viewer |
+| `envmap` | false | true (538 materials of the base game: planes, guns, glass): mirrors the level's surroundings where the texture's alpha is low, lit texture × alpha + mirror × (1 − alpha); not in the [shadow](terrain.md#objects-in-the-shadow-lightmapshadowbitslsb), nor on meshes with a lightmap |
+| `textureFade`, `twosided` | false | not used by the viewer |
+
+The surroundings are a cube: the level's `ShaderManager.setTextureParam envmap` names a `.rcm`, a text of six lines, `PositiveX = <picture>` and so on. The cube is turned 180° about y: read in the code, and its brightest spot lies 178° to 180° from the sun in El Alamein, Gazala, Kursk and Omaha Beach. Coral Sea's names a folder that does not exist (`corall_sea`), so nothing mirrors there.
 
 The tip of a tank stopper in Berlin shines as in an original capture taken from the same place. Unverified: that the shine needs N · L above 0, and that transparent parts come after the water.

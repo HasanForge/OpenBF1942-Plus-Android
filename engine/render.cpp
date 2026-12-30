@@ -101,6 +101,8 @@ uniform vec3 cam_pos;
 uniform int casters;                 // moving objects near the camera that shade the ground
 uniform mat4 caster[10];             // world to its silhouette, -1 to 1
 uniform float caster_alpha[10];
+uniform int mirror;                  // the material's "envmap true", in the sun
+uniform samplerCube surroundings;
 uniform sampler2DArray silhouettes;  // layer by caster
 out vec4 color;
 vec4 fogged(vec4 c) {
@@ -155,6 +157,12 @@ void main() {
     }
     // The original's texture stages (StandardMeshShader::beginPass): D3DTOP_MODULATE2X with the vertex light or the
     // object lightmap, times the shadow as texture factor; the shine is added after them, so no shadow dims it.
+    if (mirror == 1 && has_lm == 0) {  // D3DTOP_BLENDCURRENTALPHA: the less alpha, the more mirror; its cube is turned 180 degrees
+        vec3 r = reflect(normalize(wpos - cam_pos), normalize(wnrm));
+        base.rgb = mix(texture(surroundings, vec3(-r.x, r.y, -r.z)).rgb, unlit == 1 ? base.rgb : min(base.rgb * light * 2.0, 1.0), base.a);
+        color = fogged(vec4(base.rgb + shine, base.a));
+        return;
+    }
     vec3 c = has_lm == 1 ? min(base.rgb * texture(lmap, luv).rgb * lm_scale, 1.0) : (unlit == 1 ? base.rgb : min(base.rgb * light * 2.0, 1.0)) * shade + shine;
     color = fogged(vec4(c, base.a));
 })";
@@ -191,6 +199,33 @@ GLuint compile(GLenum type, const char* src) {
 std::string text(const Vfs& vfs, const std::string& path) {
     auto b = vfs.read(path);
     return std::string(b.begin(), b.end());
+}
+
+// The level's surroundings for shiny metal: a .rcm names a picture for each side of a cube. 0 if any is missing (Coral Sea's).
+GLuint upload_cube(const Vfs& vfs, const std::string& rcm) {
+    if (!vfs.has(rcm)) return 0;
+    std::istringstream in(text(vfs, rcm));
+    std::map<std::string, std::string> side;
+    for (std::string l; std::getline(in, l);)
+        if (const size_t eq = l.find('='); eq != std::string::npos) side[lower(l.substr(0, l.find_last_not_of(" \t", eq - 1) + 1))] = Vfs::key(l.substr(l.find_first_not_of(" \t", eq + 1), l.find_last_not_of(" \t\r") + 1 - l.find_first_not_of(" \t", eq + 1)));
+    GLuint t;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, t);
+    GLenum face = GL_TEXTURE_CUBE_MAP_POSITIVE_X;
+    try {
+        for (const char* k : {"positivex", "negativex", "positivey", "negativey", "positivez", "negativez"}) {
+            const Image img = dds_decode(vfs.read(side[k]));
+            glTexImage2D(face++, 0, GL_RGBA8, img.w, img.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.rgba.data());
+        }
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "reflections %s: %s\n", rcm.c_str(), e.what());
+        glDeleteTextures(1, &t);
+        return 0;
+    }
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    for (GLenum k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_CUBE_MAP, k, GL_CLAMP_TO_EDGE);
+    return t;
 }
 
 GLuint upload_texture(const Image& img) {
@@ -259,7 +294,7 @@ struct GpuMesh {
         GLsizei count;
         size_t offset;  // bytes into the index buffer
         bool blend = false, additive = false;  // .rs transparent; blendDest one
-        bool depth = true, unlit = false;      // depthWrite; lighting false
+        bool depth = true, unlit = false, mirror = false;  // depthWrite; lighting false; envmap
         float alpha_ref = 0;                   // alphaTestRef
         float diffuse[3] = {1, 1, 1}, specular[4] = {0, 0, 0, 20};  // materialDiffuse; materialSpecular and its power
     };
@@ -315,7 +350,7 @@ std::unique_ptr<GpuMesh> upload_sm(const SmMesh& m, const std::string& path, con
                 std::istringstream in(s->second.at(k));
                 for (float x; n-- > 0 && in >> x;) *v++ = x;
             };
-            p.blend = is("transparent", "true"), p.additive = p.blend && is("blenddest", "one"), p.depth = !is("depthwrite", "false"), p.unlit = is("lighting", "false");
+            p.blend = is("transparent", "true"), p.additive = p.blend && is("blenddest", "one"), p.depth = !is("depthwrite", "false"), p.unlit = is("lighting", "false"), p.mirror = is("envmap", "true");
             if (!p.blend) numbers("alphatestref", &p.alpha_ref, 1);
             numbers("materialdiffuse", p.diffuse, 3), numbers("materialspecularpower", p.specular + 3, 1);
             if (is("lightingspecular", "true")) std::fill_n(p.specular, 3, 1.0f), numbers("materialspecular", p.specular, 3);
@@ -432,6 +467,7 @@ struct Renderer::Impl {
     std::vector<Shade> shades;         // by item: its light the last time it was drawn
     float shadow_opacity = 0, shadow_sun[3] = {0, 1, 0};  // shadow.shadowColor; towards the sun, never lower than 0.8
     GLuint shadow_fbo = 0, shadow_tex = 0;
+    GLuint surroundings = 0;  // cube
     int cast_shadows(const std::vector<DrawItem>& scene, const std::vector<SoldierView>& soldiers, const Camera& cam);
     float shade_of(const std::vector<DrawItem>& scene, size_t i, float now);
     std::multimap<size_t, std::pair<Mat4, size_t>> held;  // this frame's held-weapon parts and whose body; a networked game shares a model between soldiers
@@ -862,6 +898,8 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
         if (const float l = std::hypot(sun[0], sun[2]); l > 1e-6f) sun_flat[0] = sun[0] / l, sun_flat[1] = sun[2] / l;
         ground = hm;
         // shortcut: a colour of several numbers gives its first; the original's silhouette is black, only the opacity counts
+        for (auto& [k, a] : con.settings["shadermanager"])
+            if (k == "settextureparam" && a.size() > 1 && lower(a[0]) == "envmap") surroundings = upload_cube(vfs, Vfs::key(a[1]));
         if (const std::string t = setting("shadow", "shadowcolor"); !t.empty()) shadow_opacity = std::clamp(static_cast<float>(std::atof(t.c_str())), 0.0f, 1.0f);
         std::copy_n(sun.data(), 3, shadow_sun);
         for (int k = 0; k < 8; ++k) {  // ShadowManager::setLightDirection
@@ -967,6 +1005,7 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     glUniform1i(glGetUniformLocation(prog, "water2"), 4);
     glUniform1i(glGetUniformLocation(prog, "water_n"), 5);
     glUniform1i(glGetUniformLocation(prog, "silhouettes"), 6);
+    glUniform1i(glGetUniformLocation(prog, "surroundings"), 7);
     glUniform1f(glGetUniformLocation(prog, "detail_scale"), detail_scale);
     glUniform1f(glGetUniformLocation(prog, "lm_scale"), 2.0f);
     u_scroll = glGetUniformLocation(prog, "scroll"), u_sprite = glGetUniformLocation(prog, "sprite"), u_has_lm = glGetUniformLocation(prog, "has_lm");
@@ -1296,6 +1335,8 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         for (size_t i = 0; i < scene.size(); ++i)
             if (scene[i].cockpit == 2 && scene[i].world.m[13] > -5000) overlay[i] = 1, fov1p = fov1p > 0 ? fov1p : 1.0f;
         const GLint u_shade = glGetUniformLocation(prog, "shade");
+        const GLint u_mirror = glGetUniformLocation(prog, "mirror");
+        glActiveTexture(GL_TEXTURE7), glBindTexture(GL_TEXTURE_CUBE_MAP, surroundings), glActiveTexture(GL_TEXTURE0);
         const GLint u_unlit = glGetUniformLocation(prog, "unlit"), u_ref = glGetUniformLocation(prog, "alpha_ref"),
                     u_mat_diffuse = glGetUniformLocation(prog, "mat_diffuse"), u_mat_specular = glGetUniformLocation(prog, "mat_specular");
         auto draw_at = [&](size_t i, const Mat4& at, size_t whose, bool blended) {
@@ -1309,8 +1350,10 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             glUniform1i(u_sprite, item.mesh.size() > 3 && item.mesh.compare(item.mesh.size() - 3, 3, ".tm") == 0);
             GLuint lm = item.lightmap.empty() ? 0 : textures->get(item.lightmap.substr(0, item.lightmap.size() - 4));
             glUniform1i(u_has_lm, lm != 0 && !item.lightmap.empty());
+            bool sunny = false;
             if (!lm) {
                 const float light = shade_of(scene, whose, seconds);
+                sunny = light >= 254.5f && item.skin.empty();  // g_disableEnvMap
                 float s[3];
                 for (size_t k = 0; k < 3; ++k) s[k] = std::min((light + shadow_ambient[k]) / 255, 1.0f);
                 glUniform3fv(u_shade, 1, s);
@@ -1326,7 +1369,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             if (rolls) glUniform2f(u_scroll, item.uv[0], item.uv[1]);
             for (auto& p : g.parts) {
                 if (p.blend != blended) continue;
-                glUniform1i(u_unlit, p.unlit), glUniform1f(u_ref, p.alpha_ref), glUniform3fv(u_mat_diffuse, 1, p.diffuse), glUniform4fv(u_mat_specular, 1, p.specular);
+                glUniform1i(u_mirror, p.mirror && sunny && surroundings), glUniform1i(u_unlit, p.unlit), glUniform1f(u_ref, p.alpha_ref), glUniform3fv(u_mat_diffuse, 1, p.diffuse), glUniform4fv(u_mat_specular, 1, p.specular);
                 if (blended) glDepthMask(p.depth ? GL_TRUE : GL_FALSE), glBlendFunc(GL_SRC_ALPHA, p.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
                 glBindTexture(GL_TEXTURE_2D, p.tex);
                 glDrawElements(GL_TRIANGLES, p.count, GL_UNSIGNED_INT, reinterpret_cast<void*>(p.offset));

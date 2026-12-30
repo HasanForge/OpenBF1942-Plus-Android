@@ -88,6 +88,11 @@ How the original dims objects by it, read in the Mac client (`PatchTerrain::getI
 
 Berlin, same place as an original capture: a tank stopper in the shadow is 32/29/30 against the original's 34/32/31 (63/58/56 before); a soldier's back 25/23/20 against 15/14/11 (52/47/37 before), another soldier in another street.
 
+## In the scripts but never drawn
+
+- Clouds: every level says `Sky.addCloud`, whose layer needs a geometry template named `Cloud`; none of the three mods creates one (the lines are commented out).
+- The sun's flares: 18 levels describe `LensFlare TSun` with `ring3` to `ring5`, `sunflare7` and `sunflare9`; none of the three mods has those textures.
+
 ## Shadows of what moves
 
 Drawn, not stored. Read in the Mac client (`fx::ShadowManager`), drawn by the viewer:
