@@ -1554,25 +1554,31 @@ void Game::heal(float t, const float p[3], int tm, const std::string& tmpl, floa
         return;
     }
     const float dist = template_number(tmpl, "healdistance", 10), other = template_number(tmpl, "healfactor", 0.25f), self = template_number(tmpl, "selfhealfactor", 0.15f);
-    Bot* best = nullptr;
-    for (Bot& b : bots) {
-        if (&b.hp == &hp || b.dead || b.veh >= 0 || b.team != tm || b.hp >= hitpoints(b.tmpl)) continue;
-        float v[3] = {b.pos[0] - p[0], b.pos[1] - p[1], b.pos[2] - p[2]};
-        if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= dist * dist) {
-            best = &b;
-            break;
-        }
+    float *whose = nullptr, at[3] = {p[0], p[1], p[2]};  // the hurt one's hit points; else its own
+    int who = source;
+    const std::string* of = &tmpl;
+    const auto hurt = [&](const float q[3], float left, const std::string& kind) {
+        const float v[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+        return left < hitpoints(kind) && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= dist * dist;
+    };
+    if (float q[3]; source >= 0 && player >= 0 && !player_dead && cur < 0 && team == tm) {
+        phys.character_position(player, q);
+        if (hurt(q, player_hp, soldier_tmpl)) whose = &player_hp, who = -1, of = &soldier_tmpl, std::copy(q, q + 3, at);
     }
-    float full = hitpoints(tmpl);
-    if (!best && hp >= full) return;  // nobody to heal: the pack is not used
+    for (size_t i = 0; i < bots.size() && !whose; ++i) {
+        Bot& b = bots[i];
+        if (&b.hp == &hp || b.dead || b.veh >= 0 || b.team != tm || !hurt(b.pos, b.hp, b.tmpl)) continue;
+        whose = &b.hp, who = static_cast<int>(i), of = &b.tmpl, std::copy(b.pos, b.pos + 3, at);
+    }
+    const float full = hitpoints(*of);
+    if (!whose && hp >= full) return;  // nobody to heal: the pack is not used
     used();
-    if (best) best->hp = std::min(hitpoints(best->tmpl), best->hp + other);
-    else hp = std::min(full, hp + self);
-    if (source < 0) recover_ = 1, recover_until_ = t + 1, recovered_ = best ? best->hp / hitpoints(best->tmpl) : hp / full;
+    float& left = whose ? *whose : hp;
+    left = std::min(full, left + (whose ? other : self));
+    if (source < 0) recover_ = 1, recover_until_ = t + 1, recovered_ = left / full;
     if (t - healed_sound_ < 1) return;
     healed_sound_ = t;
-    const float* at = best ? best->pos : p;
-    sounds.push_back({best ? best->tmpl : tmpl, {at[0], at[1] + 1, at[2]}, best ? static_cast<int>(best - bots.data()) : source, false, false, "soldierhealedbymedic.ssc", 0});
+    sounds.push_back({*of, {at[0], at[1] + 1, at[2]}, who, false, false, "soldierhealedbymedic.ssc", 0});
 }
 
 // One use of the wrench (Mac client BFSoldier::useRepairPack); false: nothing to do there. Crouched it takes up a mine
@@ -2157,13 +2163,28 @@ void Game::leave(Bot& b) {
     b.veh = b.vseat = -1;
 }
 
-// What an engineer bot goes to mend: of the standing vehicles of its side or nobody's under 95 % of their hit points, the
+// What an engineer or medic bot goes to mend: of its side's soldiers on foot, or of the standing vehicles of its side or nobody's under 95 % of their hit points, the
 // one with the most damage for its distance (Mac client BBMedicAssist::calculateUrgency; its SCurve as a logistic).
 // shortcut: within 60 m, and not one on the move; which it knows of, the radio's calls and their weight against its
-// other errands are the original's own.
+// other errands are the original's own. The player is a patient as any other (index: the number of bots).
 int Game::patient(const Bot& b) const {
     int best = -1;
     float most = 0;
+    if (lower(b.wrench.name) != "repairpack") {
+        const auto weigh = [&](int who, const float p[3], float part) {
+            const float far = std::hypot(p[0] - b.pos[0], p[1] - b.pos[1], p[2] - b.pos[2]);
+            if (part >= 0.95f || far > 60) return;
+            if (const float worth = (1 + std::exp(-9.3f * (part - 0.5f))) / std::max(far, 1.0f); worth > most) most = worth, best = who;
+        };
+        for (size_t i = 0; i < bots.size(); ++i)
+            if (const Bot& o = bots[i]; &o != &b && !o.dead && o.veh < 0 && o.team == b.team) weigh(static_cast<int>(i), o.pos, o.hp / hitpoints(o.tmpl));
+        if (player >= 0 && !player_dead && cur < 0 && team == b.team) {
+            float p[3];
+            phys.character_position(player, p);
+            weigh(static_cast<int>(bots.size()), p, player_hp / hitpoints(soldier_tmpl));
+        }
+        return best;
+    }
     for (size_t i = 0; i < vehicles.size(); ++i) {
         const Veh& v = vehicles[i];
         const float part = v.hp / full_hp(v);
@@ -2696,12 +2717,20 @@ void Game::think(float t, float step) {
             }
         }
         if (b.patient >= 0 && !hunting) {
-            const Veh& v = vehicles[static_cast<size_t>(b.patient)];
-            const Mat4 vm = phys.transform(v.id);
-            std::copy(vm.m + 12, vm.m + 15, gpos), arrive = v.len + 1;
+            float reach;  // the pack works on the way there too: whom it follows may be running
+            if (lower(b.wrench.name) != "repairpack") {
+                if (static_cast<size_t>(b.patient) < bots.size()) std::copy(bots[static_cast<size_t>(b.patient)].pos, bots[static_cast<size_t>(b.patient)].pos + 3, gpos);
+                else phys.character_position(player, gpos);
+                arrive = 3, reach = template_number(b.tmpl, "healdistance", 10);
+                if (t >= b.replan_at) b.path_goal = -1;
+            } else {
+                const Veh& v = vehicles[static_cast<size_t>(b.patient)];
+                const Mat4 vm = phys.transform(v.id);
+                std::copy(vm.m + 12, vm.m + 15, gpos), reach = arrive = v.len + 1;
+            }
             gi = static_cast<int>(game.flags.size() + depots.size()) + b.patient;
             best = (gpos[0] - b.pos[0]) * (gpos[0] - b.pos[0]) + (gpos[2] - b.pos[2]) * (gpos[2] - b.pos[2]);
-            if (best <= arrive * arrive) {  // shortcut: with the rifle still in its hands
+            if (best <= reach * reach) {  // shortcut: with the rifle still in its hands
                 b.yaw = std::atan2(gpos[0] - b.pos[0], gpos[2] - b.pos[2]) * 57.29578f;
                 float unseen = 0;
                 heal(t, b.pos, b.team, b.tmpl, b.hp, b.wrench, b.wrench_charge, b.next_mend, unseen, static_cast<int>(bi));

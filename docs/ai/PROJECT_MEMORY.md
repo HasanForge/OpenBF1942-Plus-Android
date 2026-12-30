@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Bot medics, the scope over the network, no Jolt assertion
+
+- Bot medics heal soldiers of their side, the player too, by the rule engineers mend by ([weapons.md](../formats/weapons.md#ai-implemented-placeholder)).
+- The server kept a sniper's scope shut for 3 s after a shot with *another* weapon, so a client's view was thrown about: each shot now holds its own weapon's time. With the check's own two slips (what was steered on leaving a vehicle, a lost packet's tick) `obf_sim --net 5` has no difference in 23 of 24 runs (eight levels, 45, 60 and 63 s). Open: Coral Sea at 60 s, one soldier 2 m off on a deck.
+- Flat hull parts (a propeller's disc, plates) have 2 cm now: they tripped Jolt's assertion in debug builds. `test_engine` passes with the address sanitizer; level sweep clean.
+
 ## 2026-12-29 — Level pictures, the level's own map, bots that mend and bail out
 
 - The maintainer saw no level pictures in the skirmish menu: nobody set its picture. The thumbnail shows now, and the level's loading picture while it loads ([meme.md](../formats/meme.md#drawing-the-menus-c-engine)). The minimap is the level's own `ingamemap.dds`, which hud.md had denied exists; the wheel goes through the kits on the spawn screen.

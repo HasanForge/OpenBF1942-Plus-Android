@@ -55,4 +55,3 @@
 | Boat model | partly verified | Fletcher and LCVP measured on an original server, the others and running aground not; a ship aground slides on while its velocity says it stands, see [vehicles.md](../formats/vehicles.md#boats-implemented-partly-verified) |
 | Aircraft model | unverified | the Mac client's laws; only a Spitfire's take-off compared with an original server; water ignored; see [vehicles.md](../formats/vehicles.md#aircraft-implemented-partly-verified) |
 | Jolt fetched at configure | accepted | network on first configure; default AVX2 build ([ADR 0004](../architecture/adr/0004-jolt-physics.md)) |
-| Jolt assertion in debug builds | open | `test_engine` built as Debug stops at `PhysicsSystem.cpp:1664`: a body moved by linear cast has a shape without inner radius. Release builds do not check it; with the assertion passed over, the address sanitizer finds nothing |

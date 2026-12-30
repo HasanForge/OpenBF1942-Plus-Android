@@ -1198,7 +1198,7 @@ void Follower::step(GameClient& net, Client& link, Game& game, const GameInput& 
         if (me != s.soldiers.end() && !game.dead()) {
             const SoldierState& b = me->second;
             if (was_dead || was_riding || game.riding() >= 0) {
-                sent_.clear(), yaw_ = b.yaw, pitch_ = b.pitch;
+                sent_.clear(), yaw_ = b.yaw, pitch_ = b.pitch, settled_ = false;
             } else {
                 while (!sent_.empty() && sent_.front().number < net.applied) sent_.pop_front();
                 if (!sent_.empty() && sent_.front().number == net.applied) {
@@ -1212,7 +1212,8 @@ void Follower::step(GameClient& net, Client& link, Game& game, const GameInput& 
                     if (part > 0) game.push_player(by);
                     // The same for the view: above what the format rounds off, the next actions turn the server's to ours
                     float yaw = std::remainder(b.yaw - then.yaw, 360.0f), pitch = b.pitch - then.pitch;
-                    worst_turn = std::max(worst_turn, std::fabs(yaw));
+                    // Out of a vehicle, what was steered and still on its way turns the soldier: put right here, once
+                    if (std::exchange(settled_, true)) worst_turn = std::max(worst_turn, std::fabs(yaw));
                     if (std::fabs(yaw) < 1.5f) yaw = 0;
                     if (std::fabs(pitch) < 3) pitch = 0;
                     yaw_ += yaw, pitch_ += pitch;

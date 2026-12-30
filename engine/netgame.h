@@ -184,6 +184,7 @@ private:
     int asked_group_ = 0, asked_kit_ = 0;          // the last spawn request
     float clock_ = 0, asked_ = -10, yaw_ = 0, pitch_ = 0;  // yaw_, pitch_: the view as the server has it
     float zoom_ = 1;  // what the server slows the next action's turn by: our zoom as of the last one
+    bool settled_ = false;  // compared since it got off a vehicle
     uint32_t tick_ = 0;
     size_t hits_ = 0;  // of net.hits, those already marked
 };

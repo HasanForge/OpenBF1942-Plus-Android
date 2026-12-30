@@ -508,9 +508,9 @@ private:
         WeaponDef mine, pack;  // engineers: landmines laid near flags its team holds, packs left by enemy vehicles
         Ammo mines, packs;
         float next_mine = 0;
-        WeaponDef wrench;  // engineers mend vehicles near them with it
+        WeaponDef wrench;  // or medic pack: engineers mend vehicles with it, medics heal soldiers
         Ammo wrench_charge;
-        int patient = -1;  // the vehicle it goes to mend
+        int patient = -1;  // the vehicle it goes to mend; a medic: the soldier (index in bots, their number: the player)
         float next_patient = 0, next_mend = 0;
         float next_fire = 0, seen_at = -1, next_look = 0, last_shot = -10;
         bool was_reloading = false;
@@ -542,6 +542,7 @@ private:
         std::vector<std::pair<WeaponDef, Ammo>> loadout;
         size_t slot = 0;
         bool zoomed = false, alt_held = false;  // as the player's own zoom
+        float unzoomed_until = 0;
     };
     // A client's game: which place shows which player, which vehicle which object, and the held models by weapon (its own
     // soldier's apart: drawn over everything in first person)

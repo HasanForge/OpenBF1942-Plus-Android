@@ -759,7 +759,14 @@ int Physics::add_vehicle(const VehicleDef& def, const Mat4& world) {
         if (pts.size() < 4) return nullptr;
         ConvexHullShapeSettings hs(pts, 0.05f);
         auto res = hs.Create();
-        return res.HasError() ? nullptr : res.Get();
+        if (res.HasError() || res.Get()->GetInnerRadius() > 0) return res.HasError() ? nullptr : res.Get();
+        // A flat part (a propeller's disc, a plate) gets 2 cm: Jolt does not sweep a body with one of no thickness
+        const Vec3 n = static_cast<const ConvexHullShape*>(res.Get().GetPtr())->GetPlanes()[0].GetNormal() * 0.01f;
+        const Array<Vec3> flat = pts;
+        pts.clear();
+        for (const Vec3& p : flat) pts.push_back(p + n), pts.push_back(p - n);
+        auto thick = ConvexHullShapeSettings(pts, 0.05f).Create();
+        return thick.HasError() || thick.Get()->GetInnerRadius() <= 0 ? nullptr : thick.Get();
     };
     // One convex hull per part (flat or tiny parts that fail are dropped); a single hull if that leaves nothing.
     RefConst<Shape> shape;

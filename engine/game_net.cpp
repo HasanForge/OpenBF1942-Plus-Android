@@ -14,7 +14,7 @@ void Game::equip(Bot& b) {
     for (const std::string& w : kit_weapons(b.team, b.kit)) {
         WeaponDef g = weapon_def(con, w);
         if (b.human) b.loadout.push_back({g, Ammo::full(g)});
-        if (g.heals && lower(g.name) == "repairpack") b.wrench = g;
+        if (g.heals) b.wrench = g;
         WeaponDef& slot = g.bounce && g.radius > 0 && g.ttl < 60 ? b.grenade
                         : g.bounce && g.near > 0 ? b.mine
                         : g.bounce ? b.pack
@@ -134,6 +134,7 @@ void Game::place_scout_camera(const Bot& b, size_t bi) {
 
 void Game::shoot(Bot& b, size_t bi) {
     b.last_shot = now;
+    if (b.weapon.unzoom > 0) b.unzoomed_until = now + b.weapon.unzoom;  // this weapon's: a pistol fired before does not close the scope
     const float yaw = b.yaw / 57.29578f, pitch = b.pitch / 57.29578f;
     const float d[3] = {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
     float pos[3], vel[3];
@@ -201,7 +202,7 @@ void Game::human_input(int who, const GameInput& in, float turn, float up) {
     if (b.in.seat < 0) b.in.seat = held.seat;
     if (b.dead || b.veh >= 0) return;
     // Zoomed, the view turns slower by the weapon's zoomFov (the original's BFSoldier::handlePlayerInput)
-    if (b.zoomed && now >= b.last_shot + b.weapon.unzoom) turn *= b.weapon.zoom_fov, up *= b.weapon.zoom_fov;
+    if (b.zoomed && now >= b.unzoomed_until) turn *= b.weapon.zoom_fov, up *= b.weapon.zoom_fov;
     b.yaw = std::remainder(b.yaw + turn, 360.0f), b.pitch = std::clamp(b.pitch + up, -85.0f, 85.0f);
 }
 
@@ -249,7 +250,7 @@ std::vector<SoldierState> Game::soldier_states() const {
             phys.character_position(b.ch, s.pos), phys.character_velocity(b.ch, s.vel);
             s.parachute = phys.parachute_open(b.ch), s.on_ground = phys.character_on_ground(b.ch);
             s.forward = b.human ? b.pace[0] / 127 : b.moving ? 1.0f : 0.0f, s.right = b.human ? b.pace[1] / 127 : 0;
-            s.zoomed = b.zoomed && now >= b.last_shot + b.weapon.unzoom, s.alt_held = b.alt_held;
+            s.zoomed = b.zoomed && now >= b.unzoomed_until, s.alt_held = b.alt_held;
         }
         SoldierView v;
         soldier_view(b, v);
