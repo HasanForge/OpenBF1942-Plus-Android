@@ -788,6 +788,9 @@ void Game::add_vehicle(const std::string& name, Mat4 world, int team_on) {
     for (DrawItem& item : build_object(con, vfs, name, Mat4::identity(), skipped, nullptr, nullptr, true))
         ++v.wreck_parts, scene.push_back(std::move(item));
     v.hp = def->hitpoints, v.material = def->material;
+    v.loss.critical = template_number(name, "criticaldamage", v.loss.critical), v.loss.burning = template_number(name, "hplostwhilecriticaldamage", v.loss.burning);
+    v.loss.upside_down = template_number(name, "hplostwhileupsidedown", v.loss.upside_down);
+    v.loss.from_water = template_number(name, "damagefromwater", 0) > 0, v.loss.water = template_number(name, "hplostwhiledamagefromwater", v.loss.water);
     if (const ConObject* t = object_template(name))
         for (auto& [k, a] : t->props)
             if (k == "addarmoreffect" && a.size() >= 3) {
@@ -1267,7 +1270,7 @@ void Game::respawn_vehicles() {
         if (!v.wrecked || v.respawn_max < 0 || now - v.wrecked_at < v.respawn_min + (v.respawn_max - v.respawn_min) * share) continue;
         const VehicleDef* d = def_for(v.name);
         phys.reset_vehicle(v.id, v.start);
-        v.wrecked = false, ++v.life, v.team = 0, v.no_pilot_until = 0, v.hp = d ? d->hitpoints : v.hp, v.gear_down = true, v.gear_moving = 0;
+        v.wrecked = false, ++v.life, v.team = 0, v.no_pilot_until = 0, v.hit_until = -1, v.hp = d ? d->hitpoints : v.hp, v.gear_down = true, v.gear_moving = 0;
         for (Seat& st : v.seats) st.who = -2, st.ammo = Ammo::full(st.weapon), st.alt_ammo = Ammo::full(st.alt);
         ++respawned_vehicles;
     }
@@ -1846,6 +1849,9 @@ void Game::apply_hits() {
         for (const Seat& st : v.seats)  // the crew is told of it too
             if (st.who >= 0 && bots[static_cast<size_t>(st.who)].human && from && d > 0)
                 struck_.push_back({st.who, hit_side(phys.transform(v.id), from), std::min(1.0f, d / hitpoints(v.name))});
+        // Harm nobody did (a crash, fire, water) is the doing of who hit it in the 2 s before (Armor::setLastHitPlayer)
+        if (k) v.hit_by = *k, v.hit_tag = tag, v.hit_until = now + 2;
+        else if (now < v.hit_until) k = &v.hit_by, tag = v.hit_tag;
         v.hp -= d;
 #ifndef NDEBUG  // Debug builds only: hundreds of hits per battle flood the console
         std::printf("hit %s (armour %d): %.1f damage, %.1f hp left\n", v.name.c_str(), armour, d, std::max(0.0f, v.hp));
@@ -1959,6 +1965,15 @@ void Game::apply_hits() {
             float hit = damage.damage(ground, v.material) * c.speed * c.speed * std::pow(c.cos, c.water ? 2.0f : 3.0f) * (d ? d->speed_mod : 0.05f);
             if (c.water ? hit > 0 : hit > 1) hurt_vehicle(i, hit, v.material, 0, nullptr, nullptr);  // no direction told
         }
+    // Badly damaged it burns down, on its back it breaks up, under water it drowns: once a second
+    for (size_t i = 0; i < vehicles.size(); ++i) {
+        Veh& v = vehicles[i];
+        if (v.wrecked || now - v.loss_at < 1) continue;
+        v.loss_at = now;
+        const Mat4 m = phys.transform(v.id);
+        const bool down = !v.fixed && m.m[13] - 2 * v.len < ground(m.m[12], m.m[14]) && phys.touching(v.id);
+        if (const float d = v.loss.second(v.hp, m.m[5], down, m.m[13] < info.water_level); d > 0) hurt_vehicle(i, d, v.material, 0, nullptr, nullptr);
+    }
     // Run over: a soldier on foot inside a moving vehicle's hull box (grown 0.4 m), ahead of its motion, takes
     // (speed relative to it - 3 m/s) x 15, once a second; credited to the crew's team. The original uses the collision rule (relative
     // speed minus a threshold, x material damage x speedDamageMod; the table has no vehicle-soldier pairs).

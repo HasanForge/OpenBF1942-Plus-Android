@@ -544,6 +544,7 @@ struct Physics::Impl {
         std::map<std::pair<std::string, int>, std::array<float, 3>> rate;   // their speeds, of 16 x setMaxSpeed
         bool wet = false;  // centre of mass under the water level (water impacts on entering)
         bool on_wheels = false;  // some wheel touched the ground in the last step
+        bool touched = false;    // the hull touched something in the last step
         EngineState engine;
         std::vector<EngineState> props;  // aircraft: per PropDef
         std::vector<float> swing;        // aircraft: per wing without automatic reset, degrees per second
@@ -605,9 +606,15 @@ struct Physics::Impl {
     // shortcut: none while a wheel touches the ground (our hulls scrape the terrain where the original's ride clear).
     struct Contacts final : ContactListener {
         std::vector<Physics::Crash>* out = nullptr;
-        const std::vector<Vehicle>* vehicles = nullptr;
+        std::vector<Vehicle>* vehicles = nullptr;
         const std::map<const PhysicsMaterial*, int>* ids = nullptr;
+        void touch(const Body& a, const Body& b) {
+            for (const Body* o : {&a, &b})
+                if (const uint64 i = o->GetUserData(); i > 0 && i <= vehicles->size()) (*vehicles)[static_cast<size_t>(i - 1)].touched = true;
+        }
+        void OnContactPersisted(const Body& a, const Body& b, const ContactManifold&, ContactSettings&) override { touch(a, b); }
         void OnContactAdded(const Body& a, const Body& b, const ContactManifold& m, ContactSettings&) override {
+            touch(a, b);
             bool av = a.GetUserData() > 0 && a.IsDynamic(), bv = b.GetUserData() > 0 && b.IsDynamic();
             if (av == bv || !(av ? b : a).IsStatic()) return;
             const Body& veh = av ? a : b;
@@ -1628,7 +1635,7 @@ bool Physics::character_on_ground(int character) const { return p_->soldiers.at(
 void Physics::step(float dt) {
     p_->acc = std::min(p_->acc + dt, 8 * kStep);  // a long frame drops time rather than spiralling
     while (p_->acc >= kStep) {
-        for (auto& v : p_->vehicles) p_->forces(v), p_->animate(v);
+        for (auto& v : p_->vehicles) v.touched = false, p_->forces(v), p_->animate(v);
         for (auto& s : p_->soldiers)
             if (s.active) p_->soldier(s);
         p_->projectiles();
@@ -1680,6 +1687,11 @@ std::vector<Physics::Crash> Physics::take_crashes() {
     std::vector<Physics::Crash> r;
     r.swap(p_->crashes);
     return r;
+}
+
+bool Physics::touching(int vehicle) const {
+    const auto& v = p_->vehicles.at(static_cast<size_t>(vehicle));
+    return v.touched || !p_->sys.GetBodyInterface().IsActive(v.id);
 }
 
 float Physics::speed(int vehicle) const {

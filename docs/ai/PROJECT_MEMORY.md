@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Vehicles burn down, break up on their backs and drown
+
+- At critical damage, upside down or under water a vehicle loses hit points once a second, as the Mac client's `Armor::update`, by each vehicle's own settings; the kill goes to who hit it in the last 2 s ([vehicles.md](../formats/vehicles.md#losing-hit-points-by-itself-implemented-not-compared-with-a-recording)).
+- Scripted on five levels: burning times match the settings. Level sweep clean; 76 vehicles destroyed in it, 65 before.
+- Open: bots neither leave a burning vehicle nor repair one; not tried with the original client.
+
 ## 2026-12-29 — Water as the original draws it
 
 - The flat blue plane is gone: two moving layers, colour and opacity by depth, and the sun's glitter from the normal map, all from each level's `Water.*` settings ([terrain.md](../formats/terrain.md#water-water-in-initcon)). `dds_decode` reads R5G6B5.

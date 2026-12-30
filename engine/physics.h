@@ -224,6 +224,7 @@ public:
     void step(float dt);  // fixed 60 Hz substeps
     Mat4 transform(int vehicle) const;
     float speed(int vehicle) const;  // m/s
+    bool touching(int vehicle) const;  // its hull touches something, or it lies at rest
     void velocity(int vehicle, float out[3]) const;  // m/s, world
 
     // Projectiles: ballistic points (gravity), tested against the world each step; never hit `ignore_vehicle`.

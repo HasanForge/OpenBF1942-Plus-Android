@@ -23,6 +23,18 @@ struct DamageTable {
     std::string effect(int attacker, int target) const;
 };
 
+// What a vehicle loses by itself, a second at a time (the original's Armor::update); defaults: the Armor constructor's.
+struct ArmorLoss {
+    float critical = 0, burning = 1;  // criticalDamage: at or under it hpLostWhileCriticalDamage a second
+    float upside_down = 1;            // hpLostWhileUpSideDown
+    bool from_water = false;          // damageFromWater
+    float water = 1;                  // hpLostWhileDamageFromWater
+    // up: height of its up axis (1 upright); down: it touches something near the ground; wet: its origin is under water
+    float second(float hp, float up, bool down, bool wet) const {
+        return (hp <= critical ? burning : 0) + (down && up < 0.3f ? upside_down : 0) + (from_water && wet ? water : 0);
+    }
+};
+
 // commands: (method, args) in order, as Con::settings["materialmanager"].
 DamageTable damage_table(const std::vector<std::pair<std::string, std::vector<std::string>>>& commands);
 

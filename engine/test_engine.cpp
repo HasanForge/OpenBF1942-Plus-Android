@@ -1031,12 +1031,15 @@ int main() {
         box.mass = 1000;
         for (int i = 0; i < 8; ++i) box.hull.insert(box.hull.end(), {i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : 0.0f, i & 4 ? 1.5f : -1.5f});
         int v = phys.add_vehicle(box, translate(64, 20, 64));
-        for (int i = 0; i < 150; ++i) phys.step(1.0f / 60);
+        for (int i = 0; i < 60; ++i) phys.step(1.0f / 60);
+        assert(!phys.touching(v));  // falling
+        for (int i = 0; i < 90; ++i) phys.step(1.0f / 60);
+        assert(phys.touching(v));
         auto crashes = phys.take_crashes();
         assert(!crashes.empty() && crashes[0].vehicle == v && !crashes[0].water && crashes[0].material == -1);
         assert(std::fabs(crashes[0].speed - 24.3f) < 0.7f && crashes[0].cos > 0.98f);
         for (int i = 0; i < 120; ++i) phys.step(1.0f / 60);
-        assert(phys.take_crashes().empty());
+        assert(phys.take_crashes().empty() && phys.touching(v));  // asleep by now, or still in contact
         phys.reset_vehicle(v, translate(70, 30, 64));  // back on its spawner, at rest
         assert(phys.transform(v).m[12] == 70 && phys.transform(v).m[13] == 30 && phys.speed(v) == 0);
         Physics sea(hm, 128, 30);
@@ -1957,6 +1960,10 @@ int main() {
         assert(t.damage(236, 52) == 40 && t.damage(52, 236) == 0 && t.damage(999, 52) == 0);
         assert(std::fabs(t.damage(7, 52) - 0.4f) < 1e-6f);  // shared attGroup; "0.1.0" reads as 0.1
         assert(t.effect(236, 52) == "e_explsmall2" && t.effect(7, 52) == "e_explsmall2" && t.effect(52, 236).empty());
+        ArmorLoss tank{12, 1.5f, 10, true, 10};  // what a vehicle loses by itself in a second
+        assert(tank.second(12.1f, 1, true, false) == 0 && tank.second(12, 1, true, false) == 1.5f);
+        assert(tank.second(100, -1, true, false) == 10 && tank.second(100, -1, false, false) == 0 && tank.second(100, 0.3f, true, false) == 0);
+        assert(tank.second(5, -1, true, true) == 21.5f && ArmorLoss{}.second(5, 1, true, true) == 0);
     }
 
     {  // effects: CRD values, curves, a bundle's emitter spawning sprite particles that rise, grow and fade

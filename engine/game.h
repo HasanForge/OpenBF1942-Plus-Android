@@ -398,6 +398,11 @@ private:
         Ammo ammo;        // its weapon's rounds (magSize, numOfMag); empty ones refill at depots that workOnVehicles
         Deviation dev, alt_dev;  // FireArms: shots and setMinDev only (no pose, movement or turn parts)
     };
+    struct Killer {
+        std::string name, weapon;  // the shooter's name, its weapon's (or vehicle's) template name
+        int team = 0;
+        int who = -1;  // a bot's index; -1 the player, or nobody when there is no name
+    };
     struct Veh {
         int id = -1;
         std::string name;
@@ -408,6 +413,11 @@ private:
         float len = 0, muzzles_at = -1;
         float hp = 100;
         int life = 1;  // rises each time it comes back
+        ArmorLoss loss;
+        float loss_at = 0;                        // when it last lost hit points by itself
+        Killer hit_by;                            // who hit it last, and until when what it loses is theirs
+        int hit_tag = 0;
+        float hit_until = -1;
         int material = 0;
         bool wrecked = false;
         size_t wreck_first = 0, wreck_parts = 0;  // the wreck detail level, drawn once destroyed
@@ -591,11 +601,6 @@ private:
     // Respawn waves (the dedicated server's gameStatusPlaying, game.serverSpawnTime 20 / serverSpawnDelay 3, the retail
     // ServerSettings): the dead come back at the first wave, every 20 s from the start, at least 3 s after dying.
     static float next_wave(float died) { return std::ceil((died + 3) / 20) * 20; }
-    struct Killer {
-        std::string name, weapon;  // the shooter's name, its weapon's (or vehicle's) template name
-        int team = 0;
-        int who = -1;  // a bot's index; -1 the player, or nobody when there is no name
-    };
     Tally own_tally_;
     int own_ping_ = 0;
     void player_dies(int tag = 0, const Killer* k = nullptr);  // tag: the side of who did it, 0 nobody

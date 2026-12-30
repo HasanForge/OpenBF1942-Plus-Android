@@ -248,6 +248,18 @@ Read from the Mac client decompilation (`GameServer::handleCollisionLandOrWater`
 
 Ours (shortcuts): Jolt reports the hull's contacts as they begin; wheels are rays and never count, and none count while a wheel touches the ground (our hulls scrape the terrain where the original's ride clear). Static meshes carry their face materials; the terrain uses its material map. The `Armor` flag that allows water impacts is unidentified, so only aircraft take water impacts, including terrain painted with material 1 (the table's water against light armour, about 800, would wreck a Willys in the shallows). A crashing Bf109 at 73 m/s and cos 0.68 takes ~1,000; a Sherman dropping 3 m takes ~18.
 
+## Losing hit points by itself (implemented, not compared with a recording)
+
+Read from the Mac client decompilation (`Armor::update`, `setLastHitPlayer`); defaults from the `Armor` constructor. Once a second a vehicle that is not destroyed loses
+
+| Setting (default) | When |
+|---|---|
+| `hpLostWhileCriticalDamage` (1) | its hit points are at or under `criticalDamage` (0): a Sherman (12, 1.5) burns for 8 s, a Willys (6, 2) for 3 s. Repairing it above the mark stops it |
+| `hpLostWhileUpSideDown` (1) | it touches something or lies at rest, near the ground, and its up axis rises under 0.3 |
+| `hpLostWhileDamageFromWater` (1) | with `damageFromWater`, while its origin is under the water |
+
+The loss belongs to whoever hit it in the last 2 s, and to nobody after that; the crew dies with it. The original also counts the hull's touch on the water as being in it, and has a delay (`waterDamageDelay`) and a deep-water set that no retail vehicle uses; ours goes by the origin alone.
+
 ## Parked vehicles
 
 With `--play` or `--drive` every `ObjectSpawner` placement that can move (wheels, wings or floats) becomes a physics vehicle at its retail position, team as in the viewer. So does every stationary gun: a `PlayerControlObject` tree with no wheels, wings or floats but an armed seat (MG nests, `AA_Allies`, `Flak38`, `Pak40`, `DefGun`, the static `FletcherStatic` destroyer; 1018 of the 2587 spawner placements on the 78 levels). Its body is static, so it stays where the level puts it, while its turret joints turn with the seat's look input; the player mans it like any seat (first-person sight, HUD panels). Bots do not board stationary guns (shortcut: in a sweep they boarded 450, scored one kill and ran for flags less); the original AI's use of them is unread. `build_object` does not follow spawners inside a vehicle (a destroyer's landing craft are vehicles of their own).
