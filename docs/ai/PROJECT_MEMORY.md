@@ -5,7 +5,7 @@ Append-only. Newest first. At most 3 bullets per stage.
 ## 2026-12-30 — Android runs on a phone; release v0.4.0-android
 
 - The maintainer installed the APK on an Android phone: the menu opens and the game plays. Touch controls are not in this build yet: it plays with a keyboard, mouse or gamepad.
-- The APK is attached to the GitHub release `v0.4.0-android` of the fork, with notes on installing and on the missing touch controls.
+- The APK is committed as `android/OpenBF1942-Plus.apk` and linked from the GitHub release `v0.4.0-android` of the fork, with notes on installing and on the missing touch controls.
 - Next: touch controls (on-screen movement, look, fire and vehicle keys mapped into `GameInput` in `engine/mapview.cpp`).
 
 ## 2026-12-30 — Android APK

@@ -6,8 +6,8 @@ phone. Touch controls are not there yet: this build plays with a keyboard, mouse
 
 ## Install and run
 
-1. Build the APK with `android/build.sh` (see below), or download the APK attached to the release
-   `v0.4.0-android`.
+1. Build the APK with `android/build.sh` (see below), or download `OpenBF1942-Plus.apk` from the
+   release `v0.4.0-android` (the same file is in this folder).
 2. Install it on the phone: `adb install OpenBF1942-Plus.apk`, or copy the APK to the phone
    and open it (allow "install unknown apps" for the file manager).
 3. Copy your own retail BF1942 install (the folder that holds `Mods/bf1942/init.con`) to the app's
