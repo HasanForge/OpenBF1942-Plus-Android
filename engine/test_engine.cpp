@@ -507,6 +507,16 @@ int main() {
             assert(std::fabs(pose(one, {&from}, {0.0f}, false, &bl)[0].m[12] - 3) < 1e-5f);
         }
         assert(parse_terrain_con("GeometryTemplate.worldSize 1\nGeometryTemplate.yScale 1\nGeometryTemplate.file h\nGeometryTemplate.texBaseName \"a\\Tx\"\n").tex_base == "a\\Tx");
+        {  // the terrain's shadow: one patch of 4 x 2, row 0 dark in its right half, row 1 all in the sun
+            const auto patches = lsb_parse({4, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0x20, 4, 0});
+            assert(patches.size() == 1 && patches[0].w == 4 && patches[0].h == 2 && lsb_parse({0, 0, 0, 0})[0].w == 0);
+            TerrainShadow sh;
+            sh.n = 1, sh.patches = patches, sh.blocks = 2, sh.luma = {10, 20, 30, 40};
+            assert(sh.at(0.8f, 0.2f, 0) == 20 && sh.at(0.2f, 0.2f, 0) == 255 && sh.at(0.8f, 0.8f, 0) == 255);
+            assert(sh.at(0.8f, 0.2f, 16) == 255 && sh.at(1, 0.2f, 0) == 255 && sh.at(std::nanf(""), 0.2f, 0) == 255);
+            assert(throws([] { lsb_parse({4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0}); }) && throws([] { lsb_parse({4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0}); }));
+            assert(throws([] { lsb_parse({4, 0, 0, 0, 1, 0, 0, 0}); }));
+        }
         {  // water: the shore's own opacity on dry ground, then clear to opaque and shallow to deep colour with the depth
             WaterLook w;
             w.shore_alpha = 0.8f, w.alpha_depth = 2, w.colour_depth = 4;

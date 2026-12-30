@@ -25,6 +25,7 @@ struct DrawItem {
     float uv_speed[2] = {};  // AnimatedBundle's setAnimatedTextureSpeed: a tank's track
     float uv[2] = {};        // how far its texture has moved
     int cockpit = 0;       // a cockpit LodObject's part: 1 the outside, 2 the inside (1P_ geometry), shown in first person
+    int root = -1;           // the first item of the vehicle it is part of; -1: on its own
 };
 
 // A visited template of build_object's tree, in pre-order: Camera nodes give the first-person eye.

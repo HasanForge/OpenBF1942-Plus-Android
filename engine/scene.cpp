@@ -107,7 +107,10 @@ struct Builder {
                 spawned.spawn = static_cast<int>(spawns->size());
                 spawns->push_back({pick, world, team_on_vehicle ? team : 0, depth == 0 ? label : "", lo, hi});
             }
-            return object(pick, world, depth + 1, 0, spawned);
+            const size_t first = out.size();
+            object(pick, world, depth + 1, 0, spawned);
+            for (size_t i = first; i < out.size(); ++i) out[i].root = static_cast<int>(first);
+            return;
         }
         for (auto& [k, a] : t->props) {
             if (k == "createskeleton" && !a.empty()) anim.skeleton = Vfs::key(a[0]);

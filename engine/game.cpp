@@ -794,7 +794,7 @@ void Game::add_vehicle(const std::string& name, Mat4 world, int team_on) {
     Veh v;
     v.id = phys.add_vehicle(*def, world), v.name = name, v.plane = def->plane, v.ship = def->ship, v.fixed = def->fixed, v.first = scene.size(), v.start = world;
     for (size_t i = 2; i < def->hull.size(); i += 3) v.len = std::max(v.len, std::fabs(def->hull[i]));
-    for (DrawItem& item : build_object(con, vfs, name, Mat4::identity(), skipped)) ++v.parts, scene.push_back(std::move(item));
+    for (DrawItem& item : build_object(con, vfs, name, Mat4::identity(), skipped)) ++v.parts, item.root = static_cast<int>(v.first), scene.push_back(std::move(item));
     v.wreck_first = scene.size();
     for (DrawItem& item : build_object(con, vfs, name, Mat4::identity(), skipped, nullptr, nullptr, true))
         ++v.wreck_parts, scene.push_back(std::move(item));

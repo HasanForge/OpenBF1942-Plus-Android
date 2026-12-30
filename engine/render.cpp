@@ -73,6 +73,8 @@ uniform vec3 water_light, water_specular;
 uniform vec4 tint;  // mode 6: the particle's colour
 uniform vec3 sun_dir;    // towards the sun
 uniform vec3 ambient;
+uniform vec3 skin_ambient;  // skinned meshes' own
+uniform vec3 shade;         // the shadow the object stands in: 1 none
 uniform vec3 diffuse;
 uniform vec3 fog_color;
 uniform vec2 fog_range;  // start, end (metres)
@@ -127,7 +129,9 @@ void main() {
     vec3 n = normalize(wnrm);  // skinned meshes: smooth normals recomputed on the CPU from the posed mesh
     // The original's texture stages (StandardMeshShader::beginPass): D3DTOP_MODULATE2X with the vertex light, which
     // stops at 1, or with the object lightmap.
-    vec3 light = 2.0 * min(ambient + diffuse * max(dot(n, sun_dir), 0.0), vec3(1.0));
+    float ndl = max(dot(n, sun_dir), 0.0);
+    // Standing in the terrain's shadow dims all of it (the original's texture factor), and a skinned mesh's sun once more.
+    vec3 light = 2.0 * min(mode == 3 ? skin_ambient + diffuse * shade * ndl : ambient + diffuse * ndl, vec3(1.0)) * shade;
     if (has_lm == 1) light = texture(lmap, luv).rgb * lm_scale;  // baked object lighting replaces the sun term
     color = fogged(vec4(base.rgb * light, 1.0));
 })";
@@ -229,6 +233,7 @@ struct GpuMesh {
         bool blend = false, additive = false;  // .rs transparent; blendDest one (effect meshes only)
     };
     std::vector<Part> parts;
+    float size[3] = {};  // its box's sides
 };
 
 // One VBO (10 floats: pos, normal, uv, sprite corner) and one index buffer per mesh file.
@@ -275,6 +280,11 @@ std::unique_ptr<GpuMesh> upload_sm(const SmMesh& m, const std::string& path, con
         g->parts.push_back({t, static_cast<GLsizei>(idx.size() - first), first * 4, blend, add});
     }
     upload_buffers(*g, verts, idx);
+    for (size_t k = 0; k < 3 && !verts.empty(); ++k) {
+        float lo = verts[k], hi = lo;
+        for (size_t v = k; v < verts.size(); v += 10) lo = std::min(lo, verts[v]), hi = std::max(hi, verts[v]);
+        g->size[k] = hi - lo;
+    }
     if (keep_vertices) *keep_vertices = std::move(verts);
     if (keep_indices) *keep_indices = idx;
     if (!m.collision.empty()) {  // edges of the collision block physics uses (the last), same 10-float layout
@@ -371,7 +381,13 @@ struct Renderer::Impl {
     std::map<std::string, State> states;
     std::map<std::string, std::shared_ptr<Animation>> anims;
     std::map<std::string, std::shared_ptr<Skeleton>> skeletons;  // by path
-    std::multimap<size_t, Mat4> held;  // this frame's held-weapon parts; a networked game shares a model between soldiers
+    TerrainShadow shadow;
+    Heightmap ground;
+    float shadow_ambient[3] = {10, 10, 10}, shadow_fade = 0.5f, sun_flat[2] = {};  // Terrain.ShadowAmbient, ShadowBorderFadeTime; towards the sun on the map
+    struct Shade { float pos[3] = {}, light = 255, when = -1; };
+    std::vector<Shade> shades;         // by item: its light the last time it was drawn
+    float shade_of(const std::vector<DrawItem>& scene, size_t i, float now);
+    std::multimap<size_t, std::pair<Mat4, size_t>> held;  // this frame's held-weapon parts and whose body; a networked game shares a model between soldiers
     GLint u_scroll = -1, u_sprite = -1, u_has_lm = -1, u_vp = -1, u_model = -1, u_mode = -1, u_right = -1, u_cam = -1;
     const Vfs& vfs;
 
@@ -421,6 +437,7 @@ void Renderer::Impl::draw_meshes(const std::vector<MeshParticle>& ms) {
         glUniformMatrix4fv(u_model, 1, GL_FALSE, mp.world.m);
         glUniform4f(u_tint, mp.rgba[0], mp.rgba[1], mp.rgba[2], mp.rgba[3]);
         glBindVertexArray(g->vao);
+        glUniform3f(glGetUniformLocation(prog, "shade"), 1, 1, 1);  // shortcut: rounds and debris are not dimmed in the shadow
         for (auto& p : g->parts) {
             if (p.blend) glEnable(GL_BLEND), glDepthMask(GL_FALSE), glBlendFunc(GL_SRC_ALPHA, p.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
             glBindTexture(GL_TEXTURE_2D, p.tex);
@@ -594,6 +611,17 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
         for (int b = 0; b < ntiles; ++b) {
             Image img = vfs.has(tile(a, b)) ? dds_decode(vfs.read(tile(a, b))) : Image{first.w, first.h, grey};
             if (img.w != first.w || img.h != first.h) throw std::runtime_error("colour tiles differ in size: " + tile(a, b));
+            const int side = img.w / 4;
+            if (shadow.luma.empty()) shadow.blocks = side * ntiles, shadow.luma.resize(static_cast<size_t>(shadow.blocks) * shadow.blocks);
+            for (int by = 0; by < side; ++by)
+                for (int bx = 0; bx < side; ++bx) {
+                    float sum = 0;
+                    for (int k = 0; k < 16; ++k) {
+                        const uint8_t* c = &img.rgba[(static_cast<size_t>(std::min(by * 4 + k / 4, img.h - 1)) * img.w + bx * 4 + k % 4) * 4];
+                        sum += static_cast<float>(c[0]) * 0.3f + static_cast<float>(c[1]) * 0.59f + static_cast<float>(c[2]) * 0.11f;
+                    }
+                    shadow.luma[static_cast<size_t>(b * side + by) * shadow.blocks + a * side + bx] = static_cast<uint8_t>(sum / 16);
+                }
             glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, a * ntiles + b, img.w, img.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, img.rgba.data());
             // the tile's share of the minimap, nearest texel (u along x, v along z as the terrain shader samples)
             for (int i = a * mm_n / ntiles; i < (a + 1) * mm_n / ntiles; ++i)
@@ -779,6 +807,19 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
         }
     }
     fx1p = std::make_unique<Effects>(con);
+    {
+        const auto a = vec3_or(setting("terrain", "shadowambient"), 10, 10, 10);
+        std::copy_n(a.data(), 3, shadow_ambient);
+        if (const std::string t = setting("terrain", "shadowborderfadetime"); !t.empty()) shadow_fade = static_cast<float>(std::atof(t.c_str()));
+        if (const std::string t = setting("terrain", "shadowsamplingcully"); !t.empty()) shadow.cull_y = static_cast<float>(std::atof(t.c_str()));
+        if (const float l = std::hypot(sun[0], sun[2]); l > 1e-6f) sun_flat[0] = sun[0] / l, sun_flat[1] = sun[2] / l;
+        ground = hm;
+        if (const std::string own = con.level_dir + "/textures/lightmapshadowbits.lsb"; vfs.has(own)) {
+            shadow.patches = lsb_parse(vfs.read(own));
+            shadow.n = static_cast<int>(std::lround(std::sqrt(static_cast<double>(shadow.patches.size()))));
+            if (static_cast<size_t>(shadow.n) * shadow.n != shadow.patches.size()) shadow.n = 0;
+        }
+    }
     item_mesh.assign(scene.size(), nullptr);
     anim_of_item.assign(scene.size(), -1);
     std::map<std::string, std::shared_ptr<Skin>> skins;
@@ -880,12 +921,49 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
         // baked into the colour tiles fall away from it.
         glUniform3f(glGetUniformLocation(prog, "sun_dir"), sun[0] / l, sun[1] / l, sun[2] / l);
         glUniform3f(glGetUniformLocation(prog, "ambient"), amb[0] + amb2[0], amb[1] + amb2[1], amb[2] + amb2[2]);
+        const auto skin = vec3_or(setting("renderer", "animatedmeshambientcolor"), amb[0], amb[1], amb[2]);
+        glUniform3f(glGetUniformLocation(prog, "skin_ambient"), skin[0] + amb2[0], skin[1] + amb2[1], skin[2] + amb2[2]);
+        glUniform3f(glGetUniformLocation(prog, "shade"), 1, 1, 1);
         glUniform3f(glGetUniformLocation(prog, "diffuse"), dif[0], dif[1], dif[2]);
         glUniform3f(glGetUniformLocation(prog, "fog_color"), fogc[0], fogc[1], fogc[2]);
         glUniform2f(glGetUniformLocation(prog, "fog_range"), fog_start, fog_end);
     }
     glEnable(GL_DEPTH_TEST);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+// How much light an item stands in, 0 to 255 (terrain.md, "Objects in the shadow").
+float Renderer::Impl::shade_of(const std::vector<DrawItem>& scene, size_t i, float now) {
+    const bool moves = scene[i].root >= 0 || !scene[i].skin.empty();
+    if (scene[i].root >= 0) i = static_cast<size_t>(scene[i].root);
+    if (shades.size() < scene.size()) shades.resize(scene.size());
+    Shade& s = shades[i];
+    if (s.when == now) return s.light;
+    const float *p = scene[i].world.m + 12, since = now - s.when;
+    const bool first = s.when < 0 || since < 0 || since > 1;
+    s.when = now;
+    const auto at = [&](float x, float z) { return shadow.at(x / ws, z / ws, p[1] - terrain_height(ground, ws, x, z)); };
+    if (moves) {
+        const float part = first || shadow_fade <= 0 ? 1.0f : std::min(since / shadow_fade, 1.0f);
+        return s.light += (at(p[0], p[2]) - s.light) * part;
+    }
+    if (!first && std::equal(p, p + 3, s.pos)) return s.light;
+    std::copy(p, p + 3, s.pos);
+    s.light = 255;
+    const GpuMesh* g = item_mesh[i];
+    if (!g || std::max({g->size[0], g->size[1], g->size[2]}) > 5 || at(p[0], p[2]) >= 100) return s.light;
+    // five points just outside it, towards the sun: in the shadow if most of them are. shortcut: its radius is half
+    // its box's diagonal; the original's own is not read
+    const float r = 0.55f * std::sqrt(g->size[0] * g->size[0] + g->size[1] * g->size[1] + g->size[2] * g->size[2]);
+    float sum = 0;
+    int dark = 0;
+    for (float turn : {-0.3927f, -0.2356f, -0.0785f, 0.0785f, 0.2356f}) {
+        const float c = std::cos(turn), d = std::sin(turn);
+        const float l = at(p[0] + (c * sun_flat[0] + d * sun_flat[1]) * r, p[2] + (c * sun_flat[1] - d * sun_flat[0]) * r);
+        if (l < 100) sum += l, ++dark;
+    }
+    if (dark > 2) s.light = sum / static_cast<float>(dark);
+    return s.light;
 }
 
 void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam, int W, int H, float seconds, bool show_collision,
@@ -1036,7 +1114,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
                     if (lower((*ws)[b].name) == it.bone) bi = b;
                 // The turn applies to the meshes, not to the bone offsets: turned with them, the Colt's slide sat
                 // 4 cm behind the frame and the MP40's magazine under the pistol grip.
-                held.emplace(i, at_hand * (*ws)[1].local * rigid_inverse(wp[1]) * wp[bi] * rotation_ypr(180, 0, 0));
+                held.emplace(i, std::pair{at_hand * (*ws)[1].local * rigid_inverse(wp[1]) * wp[bi] * rotation_ypr(180, 0, 0), body->item});
                 // a new shot: the weapon's first-person muzzle emitters at its muzzle (the template's setPosition
                 // for the effect, on the main bone's mesh frame), facing along the barrel
                 if (sv.first_person && i == sv.held_first && sv.shot >= 0 && sv.shot != fx1p_shot && !sv.muzzle.empty()) {
@@ -1061,7 +1139,8 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         // with the world's field of view so it frames the scene.
         for (size_t i = 0; i < scene.size(); ++i)
             if (scene[i].cockpit == 2 && scene[i].world.m[13] > -5000) overlay[i] = 1, fov1p = fov1p > 0 ? fov1p : 1.0f;
-        auto draw_at = [&](size_t i, const Mat4& at) {
+        const GLint u_shade = glGetUniformLocation(prog, "shade");
+        auto draw_at = [&](size_t i, const Mat4& at, size_t whose) {
             const DrawItem& item = scene[i];
             float dx = at.m[12] - cam.x, dz = at.m[14] - cam.z;
             if (dx * dx + dz * dz > 1500.f * 1500.f) return;  // shortcut: plain distance cull, no LOD
@@ -1071,6 +1150,12 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             glUniform1i(u_sprite, item.mesh.size() > 3 && item.mesh.compare(item.mesh.size() - 3, 3, ".tm") == 0);
             GLuint lm = item.lightmap.empty() ? 0 : textures->get(item.lightmap.substr(0, item.lightmap.size() - 4));
             glUniform1i(u_has_lm, lm != 0 && !item.lightmap.empty());
+            if (!lm) {
+                const float light = shade_of(scene, whose, seconds);
+                float s[3];
+                for (size_t k = 0; k < 3; ++k) s[k] = std::min((light + shadow_ambient[k]) / 255, 1.0f);
+                glUniform3fv(u_shade, 1, s);
+            }
             if (lm) {
                 glActiveTexture(GL_TEXTURE2);
                 glBindTexture(GL_TEXTURE_2D, lm);
@@ -1095,8 +1180,8 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         };
         auto draw_item = [&](size_t i) {
             auto [first, last] = held.equal_range(i);
-            if (first == last) draw_at(i, scene[i].world);
-            for (; first != last; ++first) draw_at(i, first->second);
+            if (first == last) draw_at(i, scene[i].world, i);
+            for (; first != last; ++first) draw_at(i, first->second.first, first->second.second);
         };
         glUniform1i(u_mode, 2);
         for (size_t i = 0; i < scene.size(); ++i)

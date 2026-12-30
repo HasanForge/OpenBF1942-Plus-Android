@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Objects and soldiers dimmed in the terrain's shadow
+
+- `LightmapShadowBits.lsb` decoded, and the rule the original dims objects by read in the Mac client ([terrain.md](../formats/terrain.md#objects-in-the-shadow-lightmapshadowbitslsb)). In Berlin a tank stopper in the shadow was twice as bright as in an original capture; now within 10 %. Tests, sweep clean.
+- "Berlin's streets are darker" is out of the READMEs: measured again, the road is at 0.91 of the original's brightness. Open: a facade in the shadow at 0.75, moving objects' own shadows.
+
 ## 2026-12-29 — Deaths and captured flags are told on a client, in the original's words
 
 - Our client read no `ScoreMsg`, so a networked game had no kill messages; flags changed in silence. Both show and sound now. `obf_sim --net` counts them: 37 deaths told of 37 on Berlin with 5 % of the packets lost.

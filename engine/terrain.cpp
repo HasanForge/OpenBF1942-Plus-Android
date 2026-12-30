@@ -55,6 +55,49 @@ float terrain_height(const Heightmap& hm, float world_size, float x, float z) {
     return (hm.height(r, c) * (1 - u) + hm.height(r, c + 1) * u) * (1 - w) + (hm.height(r + 1, c) * (1 - u) + hm.height(r + 1, c + 1) * u) * w;
 }
 
+std::vector<TerrainShadow::Patch> lsb_parse(const std::vector<uint8_t>& d) {
+    size_t at = 0;
+    const auto get = [&](size_t bytes) {
+        if (d.size() - at < bytes) throw std::runtime_error("lsb: cut short");
+        uint32_t v = 0;
+        for (size_t i = 0; i < bytes; ++i) v |= static_cast<uint32_t>(d[at++]) << (8 * i);
+        return v;
+    };
+    std::vector<TerrainShadow::Patch> out;
+    while (at < d.size()) {
+        TerrainShadow::Patch p;
+        const uint32_t w = get(4), h = w ? get(4) : 0;  // width 0: a patch without
+        if (w > 8192 || h > 8192) throw std::runtime_error("lsb: patch too large");
+        p.w = static_cast<int>(w), p.h = static_cast<int>(h);
+        std::vector<uint32_t> more(h);  // runs of each row after its first
+        for (uint32_t& m : more) m = get(4);
+        p.dark.reserve(static_cast<size_t>(w) * h);
+        for (uint32_t r = 0; r < h; ++r) {
+            uint32_t sum = 0;
+            for (uint32_t k = 0; k <= more[r]; ++k) {
+                const uint32_t run = get(2);
+                sum += run & 0x1fff;
+                if (sum > w) throw std::runtime_error("lsb: row too long");
+                p.dark.insert(p.dark.end(), run & 0x1fff, (run & 0x2000) != 0);
+            }
+            if (sum != w) throw std::runtime_error("lsb: row too short");
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+float TerrainShadow::at(float u, float v, float over) const {
+    if (n < 1 || blocks < 1 || over > cull_y || !(u >= 0 && u < 1 && v >= 0 && v < 1)) return 255;
+    const float pu = u * static_cast<float>(n), pv = v * static_cast<float>(n);
+    const int px = static_cast<int>(pu), pz = static_cast<int>(pv);
+    const Patch& p = patches[static_cast<size_t>(px + pz * n)];
+    if (!p.w || !p.h) return 255;
+    const int x = static_cast<int>((pu - static_cast<float>(px)) * static_cast<float>(p.w)), z = static_cast<int>((pv - static_cast<float>(pz)) * static_cast<float>(p.h));
+    if (!p.dark[static_cast<size_t>(z) * static_cast<size_t>(p.w) + static_cast<size_t>(x)]) return 255;
+    return luma[static_cast<size_t>(static_cast<int>(v * static_cast<float>(blocks)) * blocks + static_cast<int>(u * static_cast<float>(blocks)))];
+}
+
 std::array<float, 4> WaterLook::at(float depth) const {  // WaterPatch::fillColorVertexBlock
     if (depth < 0) return {shallow[0], shallow[1], shallow[2], shore_alpha};
     const auto part = [&](float full) { return full > 0 ? std::min(depth / full, 1.0f) : 1.0f; };

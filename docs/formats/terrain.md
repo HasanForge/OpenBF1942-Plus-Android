@@ -65,6 +65,28 @@ Read in the Mac client (`WaterPatch`, `PatchShaderBuilder`, `PatchTerrainShader:
 - Sampled with the mesh's second UV set (`.sm` stride 40). Lightmaps average 0.13–0.21 in brightness (Wake, El Alamein, Berlin, Bocage), and the texture is multiplied by 2 × lightmap instead of the sun term (`D3DTOP_MODULATE2X`, Mac client `StandardMeshShader::beginPass`).
 - `palette.pal` next to them (RIFF `PAL `) is not needed for decoding; its role is unknown.
 
+## Objects in the shadow (`LightmapShadowBits.lsb`)
+
+`Textures/LightmapShadowBits.lsb` says which spots of the terrain lie in the baked shadow. One record per terrain patch until the end of the file, patch = column (x) + row (z) × patches per side:
+
+| Field | Type | Meaning |
+|---|---|---|
+| width | `u32` | cells per row; 0: no more fields for this patch |
+| height | `u32` | rows |
+| extra runs | `u32` × height | runs of each row after its first |
+| runs | `u16` each | bits 0–12: length, a row's sum to the width; bit 13: in the shadow |
+
+Berlin, Kursk, El Alamein and Battle of Britain read to their last byte with every row summing to the width. The colour tiles are darker where the bit is set (mean brightness Berlin 22 against 54, El Alamein 75 against 161, Kursk 33 against 53, Stalingrad 43 against 61) and less so with the axes swapped.
+
+How the original dims objects by it, read in the Mac client (`PatchTerrain::getIntensity`, `ObjectDrawer::objectsVisualUpdate`, `ObjectManager::getObjectIntensity`, `BStandardMesh::drawMesh`, `AnimatedMesh::realDraw`):
+
+- Intensity = 255 in the sun or higher over the ground than `Terrain.ShadowSamplingCullY` (15 m), else the brightness (0.3 R + 0.59 G + 0.11 B) of the colour tile's 4 × 4 block at that point.
+- What moves takes it where it stands, reaching a new value within `Terrain.ShadowBorderFadeTime` seconds (0.5). What does not: if below 100, five points towards the sun vote and the mean of the dark ones counts if they are the most; large objects are left out.
+- Shade = (intensity + `Terrain.ShadowAmbient` (10)) / 255 per channel, at most 1, times the whole light of a mesh without a lightmap. Skinned meshes take `renderer.animatedMeshAmbientColor` for `globalAmbientColor` and have their sun term dimmed once more.
+- Unverified in the viewer: large means a side over 5 m (the constructor's default for what looks like `shadowStaticObjectsCullBox`) and an object's radius is half its box's diagonal. Not used: `renderer.animatedMeshDiffuseFactor`, the random tint of trees.
+
+Berlin, same place as an original capture: a tank stopper in the shadow is 32/29/30 against the original's 34/32/31 (63/58/56 before); a soldier's back 25/23/20 against 15/14/11 (52/47/37 before), another soldier in another street.
+
 ## Material map (`Materialmap.raw`)
 
 `materialSize²` bytes, one `MaterialManager` id per cell (4 m on the maps checked), same row/column orientation as the heightmap: row = z, column = x (verified: on all 21 base maps none of the 791 spawn points and control points lies on material 7, while with the axes swapped up to all of them do). Every value on Wake, El Alamein and Berlin is a defined material: Wake is mostly 11 "Wet sand", El Alamein 10 "Dry sand" and 12 "Rock", Berlin 7 "Reserved (Outside map)".
