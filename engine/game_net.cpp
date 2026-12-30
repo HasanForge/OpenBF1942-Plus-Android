@@ -120,7 +120,7 @@ void Game::place_scout_camera(const Bot& b, size_t bi) {
     scout_cameras_.erase(static_cast<int>(bi));
     const float yaw = b.yaw / 57.29578f, pitch = b.pitch / 57.29578f, sight = 10000, above = 30;
     const float d[3] = {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
-    const float eye[3] = {b.pos[0], b.pos[1] + (b.posture == 2 ? 0.35f : b.posture == 1 ? 1.0f : 1.5f), b.pos[2]};  // eye_height()
+    const float eye[3] = {b.pos[0], b.pos[1] + eye_height(b.posture), b.pos[2]};
     const float far = phys.distance(eye, d, sight, b.ch);
     if (far >= sight) return;  // the sky
     ScoutCamera c;
@@ -137,7 +137,7 @@ void Game::shoot(Bot& b, size_t bi) {
     const float d[3] = {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
     float pos[3], vel[3];
     for (int i = 0; i < 3; ++i) pos[i] = b.pos[i] + d[i] * 0.6f, vel[i] = d[i] * b.weapon.velocity;
-    pos[1] += b.posture == 2 ? 0.35f : b.posture == 1 ? 1.0f : 1.5f;  // eye_height()
+    pos[1] += eye_height(b.posture);
     deviate(vel, b.dev.total, rng, b.in.number > 0 ? b.in.number - 1 : b.in.number);
     b.dev.shot(b.weapon);
     const int id = fire(b.weapon, pos, vel, -1, b.ch, b.team);

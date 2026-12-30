@@ -1394,7 +1394,8 @@ void Physics::projectile_ids(std::vector<int>& out) const {
     for (auto& s : p_->shots) out.push_back(s.id);
 }
 
-// The jump rises 0.93 m, as on the Berlin recording. shortcut: the swimming depth is a placeholder.
+// The jump rises 0.93 m, as on the Berlin recording. A swimmer's feet hang 1.4 m under the surface, as the original's
+// (BFSoldier::updateSwimming holds the soldier's position, 1 m above the feet, 0.4 m under).
 void Physics::Impl::soldier(Soldier& s) {
     CharacterVirtual& ch = *s.ch;
     Vec3 g = sys.GetGravity(), vel = ch.GetLinearVelocity();

@@ -5,7 +5,7 @@ Append-only. Newest first. At most 3 bullets per stage.
 ## 2026-12-29 — Water as the original draws it
 
 - The flat blue plane is gone: two moving layers, colour and opacity by depth, and the sun's glitter from the normal map, all from each level's `Water.*` settings ([terrain.md](../formats/terrain.md#water-water-in-initcon)). `dds_decode` reads R5G6B5.
-- Open: comparison with an original capture.
+- A swimmer saw the sea floor: the near plane (0.5 m) cut the water below the eyes. Near plane 0.1 m and eyes 1.65 / 1.12 / 0.30 m over the feet, as the original ([network.md](../formats/network.md)). Open: comparison with an original capture.
 
 ## 2026-12-29 — Light, fog and ground as the original draws them, hands on the gun
 

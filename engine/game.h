@@ -720,7 +720,9 @@ private:
     float chute_k = 0;                         // setParachuteDrag / mass of the player's soldier
     float fall_damage(int character, float full);  // hit points lost on the last landing
     bool lying = false;      // prone toggled on
-    float eye_height() const { return posture == 2 ? 0.35f : posture == 1 ? 1.0f : 1.5f; }
+    // setPoseCameraPos (CommonSoldierData.inc: 0.65, 0.12, -0.7) over the original's soldier position, 1 m above the feet
+    static float eye_height(int p) { return p == 2 ? 0.3f : p == 1 ? 1.12f : 1.65f; }
+    float eye_height() const { return eye_height(posture); }
     static float body_height(int p) { return p == 2 ? 0.7f : p == 1 ? 1.2f : 1.8f; }  // as the physics capsules
     struct Placed {  // mines (go off near a vehicle) and explosive packs (go off by the detonator)
         int shot = -1;
