@@ -581,14 +581,24 @@ std::string Game::display(const std::string& tmpl) const {
     return t == ts->second.end() ? tmpl : t->second.name;
 }
 
-// The original's kill message (maintainer captures): the killer's national flag, then "Killer [weapon] Victim" in
-// the killer's team colour; the weapon is the hand weapon's template or, from a vehicle, the vehicle's.
-// shortcut: deaths without a killer (falls, the crew of a crash) read "Victim died" (the original's text unread).
-void Game::kill_line(const Killer* k, const std::string& victim) {
-    if (!k || k->name.empty()) return note(victim + " died");
+// The original's messages (GameServer::handleScore; spaces and brackets from BF1942.exe): "Killer [weapon] Victim" in
+// the killer's team colour after its national flag (maintainer captures), the weapon's or vehicle's template name by
+// the lexicon; "Killer killed a teammate", then the victim's own line; "Victim is no more".
+void Game::kill_line(const Killer* k, const std::string& victim, int side) {
+    if (k && k->team == side && !k->name.empty() && k->name != victim) note(k->name + " " + word("TEAM_KILL")), k = nullptr;
+    if (!k || k->name.empty() || k->name == victim) return note(victim + " " + word("DEATH"));
     std::string flag = team_skins.count(k->team) ? minimap_icon(team_skins.at(k->team), nullptr) : "";
     std::printf("kill: %s [%s] %s\n", k->name.c_str(), k->weapon.c_str(), victim.c_str());
-    note(k->name + " [" + k->weapon + "] " + victim, flag, k->team);
+    note(k->name + " [" + word(k->weapon.empty() ? "DEFAULT_KILL_TEXT" : k->weapon) + "] " + victim, flag, k->team);
+}
+
+// GamePlay::controlPointChange: "[Name] Axis captured the control point" in that team's colour, nothing for a flag
+// that became nobody's; GamePlay.ssc patches 0 GainControlPoint and 1 LoseControlPoint for the player's side.
+void Game::flag_line(const ConquestFlag& f, int was) {
+    if (f.team) note("[" + word(f.name) + "] " + word(f.team == 1 ? "AXIS_CAPTURED" : "ALLIES_CAPTURED"), "", f.team);
+    if (player < 0) return;
+    if (f.team == team) announce(0);
+    else if (was == team) announce(1);
 }
 
 int Game::fire(const WeaponDef& w, const float pos[3], const float vel_in[3], int ignore_vehicle, int ignore_character, int tag, int from_seat) {
@@ -1771,7 +1781,7 @@ void Game::arm_states(SoldierView& v, const std::string& w, const WeaponDef& def
 void Game::give_up() {
     if (player < 0 || player_dead || opt.client) return;  // shortcut: not on a server, whose protocol for it is not read
     if (cur >= 0) get_in_out();
-    kill_line(nullptr, opt.player_name), player_hp = 0, player_dies();
+    kill_line(nullptr, opt.player_name, team), player_hp = 0, player_dies();
 }
 
 // The dedicated server's killPlayer: the dead one's death, and the kill or the team kill (their own death too) of who did it.
@@ -1830,7 +1840,7 @@ void Game::hurt(Bot& b, float d, int tag, const Killer* k, const float* from) {
     score_death(b.tally, b.team, k);
     ++deaths[static_cast<size_t>(std::clamp(b.team, 0, 2))];
     if (tag == team) std::printf("%s (team %d) killed\n", b.tmpl.c_str(), b.team);
-    kill_line(k, b.name);
+    kill_line(k, b.name, b.team);
 }
 
 void Game::wreck(Veh& v) {
@@ -1849,7 +1859,7 @@ void Game::apply_hits() {
         float p[3];
         phys.character_position(player, p);
         voice(player, p, soldier_tmpl, -1, player_hp <= 0);
-        if (player_hp <= 0) kill_line(k, opt.player_name), player_dies(tag, k);
+        if (player_hp <= 0) kill_line(k, opt.player_name, team), player_dies(tag, k);
     };
     auto hurt_vehicle = [&](size_t i, float d, int armour, int tag, const Killer* k, const float* from) {
         Veh& v = vehicles[i];
@@ -1875,8 +1885,7 @@ void Game::apply_hits() {
                 leave(cb);
                 hurt(cb, 1e6f, tag, k);
             }
-        note(v.name + " destroyed");
-        if (static_cast<int>(i) == cur && player >= 0) get_in_out(), kill_line(k, opt.player_name), player_dies(tag, k);  // the crew dies with it
+        if (static_cast<int>(i) == cur && player >= 0) get_in_out(), kill_line(k, opt.player_name, team), player_dies(tag, k);  // the crew dies with it
         phys.drive(v.id, 0, 0);
     };
     for (const Physics::Hit& h : phys.take_hits()) {
@@ -2808,7 +2817,7 @@ void Game::think(float t, float step) {
     };
     bool bleeding_before = enemy_area() >= 100;
     float tickets_before = game.tickets[static_cast<size_t>(std::clamp(team, 1, 2))];
-    for (const std::string& ev : game.update(step, present)) std::printf("[%.0f s] %s\n", t, ev.c_str()), note(ev);
+    for (const std::string& ev : game.update(step, present)) std::printf("[%.0f s] %s\n", t, ev.c_str());
     for (size_t i = 0; i < owners.size(); ++i) {  // a flag taken: an attack for each of its new side near it (the server's ControlPoint)
         const ConquestFlag& f = game.flags[i];
         if (f.team == owners[i] || !f.team) continue;
@@ -2824,15 +2833,11 @@ void Game::think(float t, float step) {
             if (o.kind == 0 && !health.count(o.target)) health[o.target] = 1;
         for (const std::string& ev : game.update_objectives(step, health)) std::printf("[%.0f s] %s\n", t, ev.c_str()), note(ev);
     }
-    // Announcements to the player's team, GamePlay.ssc patches: 0 GainControlPoint, 1 LoseControlPoint,
-    // 2 AutoLoseTickets when the team's tickets start bleeding (the enemy's flags reach areaValue 100), 3 TicketLow when its tickets drop
+    for (size_t i = 0; i < owners.size(); ++i)
+        if (game.flags[i].team != owners[i]) flag_line(game.flags[i], owners[i]);
+    // Announcements to the player's team, GamePlay.ssc patches: 2 AutoLoseTickets when the team's tickets start bleeding (the enemy's flags reach areaValue 100), 3 TicketLow when its tickets drop
     // to a fifth of the start (Mac client: Score::checkTicketLow, re-armed above it; its last-5 % sound left out).
     if (player < 0) return;
-    for (size_t i = 0; i < owners.size(); ++i)
-        if (game.flags[i].team != owners[i]) {
-            if (game.flags[i].team == team) announce(0);
-            else if (owners[i] == team) announce(1);
-        }
     if (!bleeding_before && enemy_area() >= 100 && game.tickets_count()) announce(2);
     float tickets = game.tickets[static_cast<size_t>(std::clamp(team, 1, 2))];
     if (tickets_start_ <= 0) tickets_start_ = tickets_before;
@@ -3036,7 +3041,7 @@ void Game::step(float t, float dt, const GameInput& in) {
             float p[3];
             phys.character_position(player, p);
             voice(player, p, soldier_tmpl, -1, player_hp <= 0);
-            if (player_hp <= 0) kill_line(nullptr, opt.player_name), player_dies();
+            if (player_hp <= 0) kill_line(nullptr, opt.player_name, team), player_dies();
         }
         if (int want = lying ? 2 : in.crouch ? 1 : 0; cur < 0 && !player_dead && want != posture && phys.set_posture(player, want)) posture = want;
         placed_charges();

@@ -299,6 +299,8 @@ public:
     std::array<float, 3> player_position() const;
     int take_radio() { return std::exchange(radio_sent_, 0); }  // the message the player sent since the last call; 0 none
     void hear_radio(int who, int number);                // from that player of the server's
+    // A death on the server (ScoreMsg): 3 a kill, 6 a team mate's, whose victim is not named, 4 nobody's.
+    void hear_death(int kind, const std::string& killer, int side, const std::string& weapon, const std::string& victim);
     void mark_hit() { marked_ = now; }                   // a shot of the player's hit someone
     void push_player(const float by[3]);                 // the server has the player elsewhere: a correction
     std::string kit_template(int tm, int kit) const { auto k = kits.find({tm, kit}); return k == kits.end() ? "" : k->second; }
@@ -755,7 +757,9 @@ private:
     std::map<int, std::pair<std::vector<std::string>, std::vector<std::string>>> names_;  // team -> first, second names
     std::string bot_name(int tm);
     std::string display(const std::string& tmpl) const;  // a template's name as written (Sherman, Panzerschreck)
-    void kill_line(const Killer* k, const std::string& victim);  // "Killer [weapon] Victim" in the killer's colour
+    void kill_line(const Killer* k, const std::string& victim, int side);  // the feed's line for a death; side: the victim's
+    void flag_line(const ConquestFlag& f, int was);  // a control point changed hands: the feed's line and the announcement
+    bool flags_shown_ = false;  // on a server: its flags have been seen, so a change is news
     void announce(int patch);  // a GamePlay.ssc announcement to the player, in its language
     // A medic pack or wrench in use by the soldier at p (source: as in SoundEvent)
     void heal(float t, const float p[3], int tm, const std::string& tmpl, float& hp, const WeaponDef& pack, Ammo& ammo, float& next, float& shot, int source);

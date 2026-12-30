@@ -383,10 +383,19 @@ void Game::show(const Shown& s) {
         show_soldier(bots[i->second], i->second, p, veh, at);
         if (veh >= 0) vehicles[static_cast<size_t>(veh)].seats[static_cast<size_t>(at)].who = static_cast<int>(i->second);
     }
-    for (size_t i = 0; i < s.flags.size() && i < game.flags.size(); ++i) game.flags[i].team = s.flags[i];
+    for (size_t i = 0; i < s.flags.size() && i < game.flags.size(); ++i)
+        if (const int was = std::exchange(game.flags[i].team, s.flags[i]); was != s.flags[i] && flags_shown_) flag_line(game.flags[i], was);
+    flags_shown_ = flags_shown_ || !s.flags.empty();
     for (int t = 1; t <= 2; ++t) game.tickets[static_cast<size_t>(t)] = s.tickets[t], game.score[static_cast<size_t>(t)] = s.score[t];
     // shortcut: the server does not say who won: the side with tickets left
     game.winner = !s.over ? 0 : s.tickets[1] >= s.tickets[2] ? 1 : 2;
+}
+
+void Game::hear_death(int kind, const std::string& killer, int side, const std::string& weapon, const std::string& victim) {
+    if (kind == 6) return note(killer + " " + word("TEAM_KILL"));  // the server tells of the victim apart
+    Killer k;
+    k.name = killer, k.weapon = display(weapon), k.team = side;
+    kill_line(kind == 3 ? &k : nullptr, victim, 0);
 }
 
 void Game::hear_radio(int who, int number) {

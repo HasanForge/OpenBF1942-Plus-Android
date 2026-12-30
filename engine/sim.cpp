@@ -53,6 +53,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
     uint32_t now = 0;
     size_t bytes = 0, packets = 0, biggest = 0, seen = 0, rode = 0, shots_heard = 0;
     double off = 0, worst = 0;
+    size_t died = 0, told_before = 0;         // since the second one plays: deaths; those it was told of up to then
+    std::vector<char> down;
+    bool counting = false;
     std::unique_ptr<Game> shown;
     std::map<std::array<int, 3>, int> heard;  // at the standstill: hearer, sender, message
     int levels = 0, level_of = 0;  // levels the clients were told to load; how many when `shown` was made
@@ -119,6 +122,10 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
             for (int i = 0; i < 2; ++i) game.serve((static_cast<float>(tick * 2 + i) + 1) / 60, 1 / 60.0f);
         }
         host.send(srv);
+        const auto now_all = game.soldier_states();
+        down.resize(now_all.size(), 1);
+        if (!counting && sides.size() > 1 && sides[1]->view.playing()) counting = true, told_before = sides[1]->view.deaths.size();
+        for (size_t i = 0; i < down.size(); ++i) died += counting && now_all[i].dead && !down[i], down[i] = now_all[i].dead;
         for (Datagram& d : srv.out) {
             bytes += d.data.size(), ++packets, biggest = std::max(biggest, d.data.size());
             for (auto& s : sides)
@@ -141,6 +148,10 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
         if (std::fabs(got - want) <= by) return;
         if (++wrong <= 20) std::printf("client %zu: %s is %.3f, the server has %.3f\n", side + 1, what.c_str(), got, want);
     };
+    // Their messages: one for each death but a team mate's, which has two. Those on their way as it began to play are few
+    const auto& told = sides[1]->view.deaths;
+    const auto lines = static_cast<size_t>(std::count_if(told.begin() + static_cast<long>(std::min(told_before, told.size())), told.end(), [](const auto& d) { return d.kind != 6; }));
+    check(1, "deaths told", static_cast<double>(lines), static_cast<double>(died), 2);
     const auto soldiers = game.soldier_states();
     const auto vehicles = game.vehicle_states();
     for (size_t k = 0; k < sides.size(); ++k) {
@@ -282,9 +293,9 @@ static int net_check(const Con& con, Game& game, const std::string& level, const
     } else {
         check(0, "a game to show", 0, 1, 0);
     }
-    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu; hits told %zu; others' shots heard %zu; radio messages %zu\n",
+    std::printf("net: %s, %.0f s, %.0f%% lost: %d differences; soldiers shown %.2f m off on average, %.2f at worst (%zu); %zu packets, %.1f KB/s a client, biggest %zu bytes; people rode %zu ticks; scouts' cameras %zu; hits told %zu; others' shots heard %zu; radio messages %zu; deaths told %zu of %zu\n",
                 level.c_str(), seconds, loss * 100, wrong, seen ? off / static_cast<double>(seen) : 0.0, worst, seen, packets,
-                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size(), sides[0]->view.hits + sides[1]->view.hits, shots_heard, static_cast<size_t>(std::count_if(heard.begin(), heard.end(), [](const auto& h) { return h.second > 0; })));
+                static_cast<double>(bytes) / 1024 / (seconds + 3) / (5.0 / 3), biggest, rode, game.scout_cameras().size(), sides[0]->view.hits + sides[1]->view.hits, shots_heard, static_cast<size_t>(std::count_if(heard.begin(), heard.end(), [](const auto& h) { return h.second > 0; })), lines, died);
     return wrong ? 1 : 0;
 }
 

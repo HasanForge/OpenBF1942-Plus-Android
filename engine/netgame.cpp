@@ -1019,6 +1019,17 @@ void GameClient::handle(const GameEvent& e) {
             playing_ = true;
             break;
         case kGameStatus: winner = e.n[0] == 2; break;
+        case kScoreMsg: {
+            const auto name = [&](size_t i) { auto p = players_.find(static_cast<int>(e.n[i])); return p == players_.end() ? std::string() : p->second.name; };
+            if (const uint32_t kind = e.n[0]; kind == 3 || kind == 6) {
+                const auto who = players_.find(static_cast<int>(e.n[1]));
+                const auto with = templates_.find(static_cast<int>(e.n[3]));
+                if (who != players_.end()) deaths.push_back({static_cast<int>(kind), name(1), who->second.team, with == templates_.end() ? "" : with->second, name(2)});
+            } else if (kind == 4 && !name(1).empty()) {
+                deaths.push_back({4, "", 0, "", name(1)});
+            }
+            break;
+        }
         case kRadioMessage: radio.push_back({static_cast<int>(e.n[2]), static_cast<int>(e.n[0])}); break;
         default: break;
     }
@@ -1238,6 +1249,7 @@ void Follower::step(GameClient& net, Client& link, Game& game, const GameInput& 
     game.step(t, dt, in);
     if (net.hits != hits_) hits_ = net.hits, game.mark_hit();
     for (const auto& [who, number] : std::exchange(net.radio, {})) game.hear_radio(who, number);
+    for (const auto& d : std::exchange(net.deaths, {})) game.hear_death(d.kind, d.killer, d.side, d.weapon, d.victim);
     if (const int number = game.take_radio()) net.say(number, game.radio_line(number, 0).radio >= 0);
     clock_ += dt;
     if (clock_ < 1 / kTickRate - 1e-4f) return;

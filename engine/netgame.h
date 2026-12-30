@@ -140,6 +140,8 @@ public:
     size_t waiting() const { return unread_.size(); }  // actions sent and not yet applied
     uint32_t tick = 0;
     std::vector<std::pair<int, int>> radio;        // heard and not yet taken: player, message number
+    struct Death { int kind = 0; std::string killer; int side = 0; std::string weapon, victim; };  // as Game::hear_death
+    std::vector<Death> deaths;                     // told and not yet taken
     size_t hits = 0;                               // times the server said a shot of ours hit someone
     size_t unknown = 0;                            // object updates about ids we were not told of, and orders to destroy what is gone
     std::string server_name;

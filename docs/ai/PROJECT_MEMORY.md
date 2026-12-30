@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Deaths and captured flags are told on a client, in the original's words
+
+- Our client read no `ScoreMsg`, so a networked game had no kill messages; flags changed in silence. Both show and sound now. `obf_sim --net` counts them: 37 deaths told of 37 on Berlin with 5 % of the packets lost.
+- The texts were ours (`X died`, `captured by team 1`): they come from the lexicon now, weapons' names too, put together as the original's code does ([hud.md](../formats/hud.md)). `Sherman destroyed` is gone: the original has no such line.
+
 ## 2026-12-29 — Soldiers go smoothly from one animation to the next
 
 - States blend by their `setMorphFactor`, as the Mac client does, and each weapon's own animation speeds (`set1p/3pAnimationSpeed`) are read: they were ignored ([anim.md](../formats/anim.md#animation-states)).
