@@ -18,7 +18,7 @@ Every file type in the retail archives (bf1942 + XPack1 + XPack2) and how far it
 | `.ssc` | 1,801 | 4 MB | partly | [sound.md](sound.md): patches, layers, curves, `trigger Volume` / `Release`; `randomStartPitch`, `randomPlay`, `relativePosition`, `addGroup` open |
 | `.sfk` | 7 | — | not decoded | `SFPK` sound pack index |
 | `.lsb` | 36 | 23 MB | decoded | `LightmapShadowBits.lsb`: which spots of the terrain lie in shadow ([terrain.md](terrain.md#objects-in-the-shadow-lightmapshadowbitslsb)) |
-| `.pal` | 75 | — | not decoded | RIFF `PAL ` palettes next to terrain and object lightmaps; lightmap TGAs carry their own palette |
+| `.pal` | 75 | — | object lightmaps' decoded | RIFF `PAL `: the colours of the object lightmaps ([terrain.md](terrain.md#object-lightmaps-mapobjectlightmaps)); the terrain's `terrainpalette.pal` is not used |
 | `.dif`, `.font` | 40 / 2 | 1 MB | `.font` done (HUD), `.dif` done (menus); kerning rows unused | [hud.md](hud.md) |
 | `.rcm` | 38 | — | trivial | cube map: INI text listing six face textures |
 | `.vso`, `.vs`, `.pso` | 12 | — | not needed | compiled Direct3D 8 shaders; the engine uses its own GLSL |

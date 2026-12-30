@@ -202,7 +202,12 @@ public:
         for (auto& c : candidates) {
             try {
                 if (vfs_.has(c + ".dds")) t = upload_texture(dds_decode(vfs_.read(c + ".dds")));
-                else if (vfs_.has(c + ".tga")) t = upload_texture(tga_decode(vfs_.read(c + ".tga")));
+                else if (vfs_.has(c + ".tga")) {
+                    Image img = tga_decode(vfs_.read(c + ".tga"));
+                    const std::string pal = c.substr(0, c.rfind('/') + 1) + "palette.pal";
+                    if (c.find("/objectlightmaps/") != std::string::npos && vfs_.has(pal)) lightmap_palette(img, vfs_.read(pal));
+                    t = upload_texture(img);
+                }
                 else continue;
             } catch (const std::exception& e) {
                 std::fprintf(stderr, "texture %s: %s\n", c.c_str(), e.what());

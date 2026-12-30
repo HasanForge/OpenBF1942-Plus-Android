@@ -547,6 +547,12 @@ int main() {
         assert(tga_decode(tga).rgba[0] == 0);
         tga.pop_back();
         assert(throws([&] { tga_decode(tga); }));
+        std::vector<uint8_t> pal(24 + 1024);  // an object lightmap's gray 7 takes the palette's colour 7
+        std::copy_n("RIFF", 4, pal.begin());
+        pal[24 + 7 * 4] = 1, pal[24 + 7 * 4 + 1] = 2, pal[24 + 7 * 4 + 2] = 3;
+        Image gray{1, 1, {7, 7, 7, 255}};
+        assert(!lightmap_palette(gray, {1, 2}) && gray.rgba[0] == 7);
+        assert(lightmap_palette(gray, pal) && gray.rgba == (std::vector<uint8_t>{1, 2, 3, 255}));
     }
 
     // Physics: a 4-wheel car settles on its springs (Willys values 25 / 5), drives forward, steers right (+x).

@@ -1,5 +1,6 @@
 #include "dds.h"
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -123,6 +124,12 @@ Image tga_decode(const std::vector<uint8_t>& d) {
             else o[0] = s[2], o[1] = s[1], o[2] = s[0], o[3] = bpp == 4 ? s[3] : 255;  // stored BGR(A)
         }
     return img;
+}
+
+bool lightmap_palette(Image& img, const std::vector<uint8_t>& pal) {
+    if (pal.size() < 24 + 256 * 4 || !std::equal(pal.begin(), pal.begin() + 4, "RIFF")) return false;
+    for (size_t i = 0; i + 3 < img.rgba.size(); i += 4) std::copy_n(&pal[24 + img.rgba[i] * 4u], 3, &img.rgba[i]);  // gray = index
+    return true;
 }
 
 }  // namespace obf

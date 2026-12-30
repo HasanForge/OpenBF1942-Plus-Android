@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Buildings lit in the level's own colours
+
+- The object lightmaps' colours are in `palette.pal`, one per level; the TGA files hold only a gray ramp, so every building stood in gray light ([terrain.md](../formats/terrain.md#object-lightmaps-mapobjectlightmaps)). Three facades in Berlin are now at 0.92 to 1.04 of an original capture. This closes the facade left open in the stage below.
+- Open: the hull lightmaps of six ships (`Texture/ObjectLightmaps`).
+
 ## 2026-12-29 — Objects and soldiers dimmed in the terrain's shadow
 
 - `LightmapShadowBits.lsb` decoded, and the rule the original dims objects by read in the Mac client ([terrain.md](../formats/terrain.md#objects-in-the-shadow-lightmapshadowbitslsb)). In Berlin a tank stopper in the shadow was twice as bright as in an original capture; now within 10 %. Tests, sweep clean.
