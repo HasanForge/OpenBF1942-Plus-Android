@@ -87,7 +87,9 @@ std::vector<uint8_t> Vfs::read(const std::string& path) const {
     if (m != mem_.end()) return m->second;
     auto it = files_.find(key(path));
     if (it == files_.end()) throw std::runtime_error("not found in VFS: " + path);
-    return rfa_read(it->second);
+    std::vector<uint8_t> data = rfa_read(it->second);
+    if (on_read) on_read();
+    return data;
 }
 
 }  // namespace obf

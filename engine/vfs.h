@@ -1,5 +1,6 @@
 // Virtual file system over a mod stack. Same rules as tools/conscript.py Vfs.
 #pragma once
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -18,6 +19,7 @@ public:
     bool has(const std::string& path) const;
     std::vector<uint8_t> read(const std::string& path) const;
     size_t size() const { return files_.size() + mem_.size(); }
+    static inline std::function<void()> on_read;  // after each file read, of any Vfs (a loading screen); by one thread only
     std::vector<std::string> paths(const std::string& prefix) const;  // keys starting with prefix
 
     static std::string key(std::string path);  // lower case, '/' separators

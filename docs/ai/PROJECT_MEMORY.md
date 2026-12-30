@@ -2,6 +2,10 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — The original's loading screen
+
+- `menu/LoadMenu` is drawn while a level loads: picture, level name, a bar that moves as files are read, Escape to give up ([meme.md](../formats/meme.md#drawing-the-menus-c-engine)). The briefing in that menu belongs to the campaign, so a skirmish lacks nothing now.
+
 ## 2026-12-29 — Bot medics, the scope over the network, no Jolt assertion
 
 - Bot medics heal soldiers of their side, the player too, by the rule engineers mend by ([weapons.md](../formats/weapons.md#ai-implemented-placeholder)).

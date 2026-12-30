@@ -2483,6 +2483,12 @@ int main() {
         part.cls = "StringData", part.fields["value"].str = "Kits/a.tga";
         variable.cls = "VariablePictureNode", variable.fields["first_part"].obj = &part;
         assert(menu_layout(&variable, in, 800, 600).quads.at(0).tex == "menu/texture/kits/a");
+        MemeObject bar, done, most;  // the loading bar, a quarter full
+        done.cls = "FloatData", done.fields["value"].num = 25, most.cls = "IntData", most.fields["value"].num = 100;
+        bar.cls = "BfVariablePictureFillNode", bar.fields["picture"].str = "e.tga", bar.fields["fill_picture"].str = "f.tga";
+        bar.fields["data"].obj = &done, bar.fields["maximum_value"].obj = &most, bar.fields["horizontal_align"].num = 1;
+        const std::vector<HudQuad> filled = menu_layout(&bar, in, 800, 600).quads;
+        assert(filled.size() == 2 && filled[0].tex == "menu/texture/e" && filled[1].tex == "menu/texture/f" && filled[1].u1 == 0.25f && filled[1].w == filled[0].w / 4);
         ml.named("Flag")->fields["value"].num = 0;
         in.mouse_x = 140, in.mouse_y = 10, in.click = true;  // inside the button's 50 x 20
         f = menu_layout(menu, in, 800, 600);

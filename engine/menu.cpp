@@ -240,6 +240,15 @@ struct Painter {
                 picture(n->str("picture"), s);
             } else if (c == "VariablePictureNode") {
                 picture(text(n->obj("first_part"), in) + text(n->obj("middle_part"), in) + text(n->obj("last_part"), in), s);
+            } else if (c == "BfVariablePictureFillNode") {  // the second picture over the first, as far as the data goes
+                const double most = num(n->obj("maximum_value"));
+                if (most <= 0) continue;
+                picture(n->str("picture"), s);
+                picture(n->str("fill_picture"), s);
+                HudQuad& q = out.quads.back();
+                const float part = std::clamp(static_cast<float>(num(n->obj("data")) / most), 0.0f, 1.0f);
+                if (n->num("horizontal_align") != 0) q.w *= part, q.u1 = part;  // shortcut: from the left only, all the menus' own bars need
+                else q.y += q.h * (1 - part), q.h *= part, q.v0 = 1 - part;
             } else if (c == "BfBinkNode") {  // the movie is not played: its still
                 picture(text(n->obj("background_picture"), in), s);
             } else if (c == "TextNode" || c == "BfTextNode") {

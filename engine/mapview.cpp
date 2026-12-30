@@ -401,27 +401,76 @@ struct Online {
     }
 };
 
-// The level's loading picture (game.setLoadPicture in its menu/init.con) in the window until the level is ready.
-// shortcut: without menu/LoadMenu's fades, progress bar and briefing around it.
-void show_loading(const char* dir, const char* mod, const std::string& level, bool gles) {
-    Vfs vfs;
-    vfs.mount_mod(dir, mod);
-    const std::string con = "bf1942/levels/" + lower(level) + "/menu/init.con", set = "game.setloadpicture ";
-    const std::string t = vfs.has(con) ? lower(text(vfs, con)) : "";
-    const size_t at = t.find(set);
-    if (at == std::string::npos) return;
-    std::string picture;
-    std::istringstream(t.substr(at + set.size())) >> picture;
-    SDL_SetMainReady();
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
-    Window window(gles, kWindowW, kWindowH, false);
-    int w = 1, h = 1;
-    SDL_GL_GetDrawableSize(window.win, &w, &h);
-    Renderer renderer(vfs);
-    renderer.clear(w, h);
-    renderer.hud({HudQuad{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 0, 1, 1, {1, 1, 1, 1}, menu_texture(picture)}}, w, h, "");
-    SDL_GL_SwapWindow(window.win);
-}
+// The original's loading screen (menu/LoadMenu) while a level loads: the picture its menu/init.con names with
+// game.setLoadPicture, the level's name and a bar. It draws itself as files are read, until it goes. Escape gives up.
+// shortcut: the bar counts files against what the retail levels read (4,400 to 5,900); the original keeps each level's
+// kilobytes of the last time in a file.
+class LoadScreen {
+public:
+    LoadScreen(const char* dir, const char* mod, const std::string& level, bool gles)
+        : window_(gles, kWindowW, kWindowH, false), renderer_(vfs(dir, mod)), meme_([this](const std::string& name) { return vfs_.read("menu/" + name); }), words_(all_words(dir, mod)) {
+        SDL_GL_SetSwapInterval(0);  // loading does not wait for the screen
+        root_ = meme_.file("LoadMenu");
+        const std::string con = "bf1942/levels/" + lower(level) + "/menu/init.con", key = "game.setloadpicture ";
+        const std::string t = vfs_.has(con) ? lower(text(vfs_, con)) : "";
+        std::string name = level, picture;
+        if (const size_t at = t.find(key); at != std::string::npos) std::istringstream(t.substr(at + key.size())) >> picture;
+        for (char& c : name) c = c == '_' ? ' ' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        const auto word = [&](const char* k) { auto w = words_.find(k); return w == words_.end() ? std::string(k) : w->second; };
+        if (!picture.empty()) set("Load/LoadPicture")->str = picture;
+        set("Load/LevelName")->str = word("BRIEFING_LOADING") + " " + name;
+        set("Briefing/EscapeToCancel")->str = word("LOADING_PRESS_ESCAPE_TO_CANCEL");
+        set("StartingGame")->num = 3, set("Load/LoadState")->num = 2;  // as SkirmishMenu::restartStartSkirmish leaves them
+        in_.fonts = menu_fonts(vfs_), in_.words = &words_;
+        Vfs::on_read = [this] { ++files_, tick(); };
+        tick();
+    }
+    ~LoadScreen() { Vfs::on_read = nullptr; }
+    LoadScreen(const LoadScreen&) = delete;
+    LoadScreen& operator=(const LoadScreen&) = delete;
+
+    // Draws it anew, 30 times a second at most. Throws from the Escape key on: reading a file does too then, which some
+    // readers take for a bad file, so it is to be called between the stages of loading as well.
+    void tick() {
+        const Uint32 now = SDL_GetTicks();
+        if (!given_up_ && now - drawn_ < 33 && drawn_ != 0) return;
+        SDL_PumpEvents();
+        given_up_ |= SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE] != 0;
+        if (given_up_) throw std::runtime_error("loading given up");
+        drawn_ = now;
+        SDL_Window* const other = SDL_GL_GetCurrentWindow();
+        const SDL_GLContext game = SDL_GL_GetCurrentContext();
+        SDL_GL_MakeCurrent(window_.win, window_.ctx);
+        const auto hold = std::exchange(Vfs::on_read, nullptr);  // its own pictures
+        int w = 1, h = 1;
+        SDL_GL_GetDrawableSize(window_.win, &w, &h);
+        set("Load/LoadPercent")->num = std::min(100.0, files_ / 50.0);
+        in_.now = static_cast<float>(now) / 1000;
+        renderer_.clear(w, h);
+        renderer_.hud(menu_layout(root_, in_, w, h).quads, w, h, "");
+        SDL_GL_SwapWindow(window_.win);
+        Vfs::on_read = hold;
+        SDL_GL_MakeCurrent(other, game);
+    }
+
+private:
+    const Vfs& vfs(const char* dir, const char* mod) { return vfs_.mount_mod(dir, mod), vfs_; }
+    MemeObject::Value* set(const char* name) {
+        static MemeObject::Value none;
+        MemeObject* o = meme_.named(name);
+        return o ? &o->fields["value"] : &none;
+    }
+    Vfs vfs_;
+    Window window_;
+    Renderer renderer_;
+    Meme meme_;
+    std::map<std::string, std::string> words_;
+    MemeObject* root_ = nullptr;
+    MenuInput in_;
+    int files_ = 0;
+    Uint32 drawn_ = 0;
+    bool given_up_ = false;
+};
 
 // The menu a game was started from, for Esc to open it again over the game.
 struct FromMenu {
@@ -529,8 +578,15 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         }
     }
 
-    if (shot.empty()) show_loading(argv[1], argv[2], argv[3], gles);
+    std::unique_ptr<LoadScreen> loading;
+    if (shot.empty()) {
+        SDL_SetMainReady();
+        if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+        loading = std::make_unique<LoadScreen>(argv[1], argv[2], argv[3], gles);
+    }
+    const auto stage = [&] { if (loading) loading->tick(); };
     Level level(argv[1], argv[2], argv[3], mode, objects);
+    stage();
     Vfs& vfs = level.vfs;
     const TerrainInfo& info = level.info;
     const Heightmap& hm = level.ground;
@@ -565,6 +621,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     if (skirmish[0]) opt.skirmish(std::atoi(play.c_str()), skirmish[0], skirmish[1], skirmish[2], skirmish[3]);
     Game game(vfs, con, hm, info, scene, level.spawns, opt, Camera{cx, cy, cz, yaw, pitch}, objects);
     game.words = all_words(argv[1], argv[2]);  // its texts (radio menu and messages); without them keys are shown
+    stage();
     std::optional<SpawnScreen> spawn_screen;
     if (opt.spawn_screen) spawn_screen.emplace(vfs, menu_fonts(vfs), game.words);
     for (auto& [why, n] : game.skipped) skipped[why] += n;
@@ -615,6 +672,8 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     Window window(gles, W, H, !shot.empty());
     SDL_Window* win = window.win;
     Renderer renderer(vfs, con, hm, info, scene, objects);
+    stage();
+    loading.reset();
     game.print_weapon();
     Font font;
     bool has_font = false;
