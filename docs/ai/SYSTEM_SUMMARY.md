@@ -33,7 +33,7 @@ tools/test_*.py      unit tests (synthetic data only)
 | CON scripts | interpreter done; all 78 levels load with every placed object resolved | [conscript.md](../formats/conscript.md) |
 | Static meshes (`.sm`, `.rs`) | done; all 2,527 meshes parse, OBJ export with textures; collision triangles + materials decoded, drawn with `--collision` | [sm.md](../formats/sm.md) |
 | Tree meshes (`.tm`) | done; all 130 parse (Python + C++), drawn with sprite billboards | [tm.md](../formats/tm.md) |
-| Textures (`.dds`/`.tga`) | C++: DDS DXT1/3/5, uncompressed TGA (24/32-bit, colour-mapped, gray); anisotropic filtering; cut-outs tested at full resolution | — |
+| Textures (`.dds`/`.tga`) | C++: DDS DXT1/3/5 and R5G6B5, uncompressed TGA (24/32-bit, colour-mapped, gray); anisotropic filtering; cut-outs tested at full resolution | — |
 | Terrain | heightmap, colour tiles, detail texture (`detailTexName`), water plane, sky box, per-level fog (`renderer.fogStart/End`), sky fogged as at 250 m, sun light (`sunLightDirectionVec`, x and z negated); all 78 levels open. Matched against the original client on Berlin and El Alamein except Berlin's street brightness | [terrain.md](../formats/terrain.md) |
 | Map objects in the viewer | static and tree meshes, child templates, spawned vehicles, animated meshes, object lightmaps; first LOD only, no effects | [conscript.md](../formats/conscript.md#object-placement) |
 | Skeletons, skins, animations | Python + C++. `.baf` quaternions conjugated, biped roots turned from Max space. CPU skinning with smooth posed normals; state animations, per-weapon arm states (`copyState`, `copyState2`), fire / reload (fitted to `reloadTime`), held weapons on their skeleton, first-person arms, seated soldiers | [anim.md](../formats/anim.md) |

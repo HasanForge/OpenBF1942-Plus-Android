@@ -47,11 +47,25 @@ Image dds_decode(const std::vector<uint8_t>& d) {
     if (d.size() < 128 || std::memcmp(d.data(), "DDS ", 4) != 0) throw std::runtime_error("not a DDS file");
     int fmt = !std::memcmp(d.data() + 84, "DXT1", 4) ? 1 : !std::memcmp(d.data() + 84, "DXT3", 4) ? 3
               : !std::memcmp(d.data() + 84, "DXT5", 4) ? 5 : 0;
-    if (!fmt) throw std::runtime_error("DDS: only DXT1/3/5 supported");
+    uint32_t pf[6];  // flags, fourCC, bits, red, green and blue masks
+    std::memcpy(pf, d.data() + 80, sizeof pf);
+    const bool rgb565 = !fmt && (pf[0] & 0x40) && pf[2] == 16 && pf[3] == 0xF800 && pf[4] == 0x7E0 && pf[5] == 0x1F;  // the water's normal maps
+    if (!fmt && !rgb565) throw std::runtime_error("DDS: only DXT1/3/5 and R5G6B5 supported");
     Image img;
     std::memcpy(&img.h, d.data() + 12, 4);
     std::memcpy(&img.w, d.data() + 16, 4);
     if (img.w <= 0 || img.h <= 0 || img.w > 16384 || img.h > 16384) throw std::runtime_error("DDS: bad size");
+    if (rgb565) {
+        const size_t n = static_cast<size_t>(img.w) * static_cast<size_t>(img.h);
+        if (d.size() < 128 + n * 2) throw std::runtime_error("DDS: truncated");
+        img.rgba.resize(n * 4);
+        for (size_t i = 0; i < n; ++i) {
+            const int c = d[128 + i * 2] | d[129 + i * 2] << 8;
+            const int v[4] = {(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31, 255};
+            for (size_t k = 0; k < 4; ++k) img.rgba[i * 4 + k] = static_cast<uint8_t>(v[k]);
+        }
+        return img;
+    }
     int bw = (img.w + 3) / 4, bh = (img.h + 3) / 4;  // tiny mips can be smaller than a block
     size_t bsize = fmt == 1 ? 8 : 16;
     if (d.size() < 128 + static_cast<size_t>(bw) * bh * bsize) throw std::runtime_error("DDS: truncated");

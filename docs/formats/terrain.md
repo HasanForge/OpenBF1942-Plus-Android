@@ -48,6 +48,16 @@ Check: 57–90 % of placed objects per map sit within 0.5 m of the nearest sampl
 
 Values seen: view distance 500 m (Wake, El Alamein), 200 m (Bulge), 100 m (Berlin). Lens flares, clouds (`Sky.addCloud`) and `renderer.specularColor` are not used yet.
 
+## Water (`Water.*` in `Init.con`)
+
+Read in the Mac client (`WaterPatch`, `PatchShaderBuilder`, `PatchTerrainShader::beginPass`); the names behind the colour settings in the Windows client. A plane at `waterLevel` (none at level 0) with a vertex every 16 m, drawn after the solid objects:
+
+- Colour = `texLayer1` × `texLayer2` × vertex colour. `color` and `shallowColor` are one setting (default 1), `deepColor` (0.3) is reached at `waterColorDepth` metres (5).
+- Opacity = depth / `waterAlphaDepth` (1.7 m; 0: opaque at once), at most 1. Over dry ground it is `waterShallowAlpha` (0), which the 16 m grid blends into the shore.
+- With `specularEnable`, added on top: `specularColor` × (`normalMap` · half vector), weighed by the same opacity. The half vector lies between the mirrored view and `lightDirection`, whose height is multiplied by `specularStreakFactor`: near 0, the glitter is a streak towards the sun. It falls below the painted sun on Wake and Berlin.
+- `tile…` repeats per 16 m, `scroll…` repeats per second along `scrollDirection…` (normalised). The normal maps are R5G6B5 DDS files with green up.
+- Not used by the viewer: `envmapColor` and the `envmap` cube (the original's path for cards without `DOTPRODUCT3` or a third mode, not traced), `addBlendEnable` (0 wherever set), `Water.baseTex`. The seconds as the scroll's unit are an assumption.
+
 ## Object lightmaps (`<Map>/ObjectLightmaps/`)
 
 - One TGA per placed static mesh: `<geometry file>_<x>-<y>-<z>.tga`, position of the placed instance **truncated** to integers (all 67 files on Wake match; none needs rounding). Children of a bundle use the root instance's position. `_m1`/`_m2` variants belong to the detail levels.

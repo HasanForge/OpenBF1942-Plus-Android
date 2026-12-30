@@ -55,6 +55,13 @@ float terrain_height(const Heightmap& hm, float world_size, float x, float z) {
     return (hm.height(r, c) * (1 - u) + hm.height(r, c + 1) * u) * (1 - w) + (hm.height(r + 1, c) * (1 - u) + hm.height(r + 1, c + 1) * u) * w;
 }
 
+std::array<float, 4> WaterLook::at(float depth) const {  // WaterPatch::fillColorVertexBlock
+    if (depth < 0) return {shallow[0], shallow[1], shallow[2], shore_alpha};
+    const auto part = [&](float full) { return full > 0 ? std::min(depth / full, 1.0f) : 1.0f; };
+    const float c = part(colour_depth);
+    return {shallow[0] + (deep[0] - shallow[0]) * c, shallow[1] + (deep[1] - shallow[1]) * c, shallow[2] + (deep[2] - shallow[2]) * c, part(alpha_depth)};
+}
+
 bool outside_world(float x, float z, float world_size, const float area[4], const std::vector<uint8_t>& mat, int size) {
     if (area[2] > 0 && (x < area[0] || z < area[1] || x > area[0] + area[2] || z > area[1] + area[3])) return true;
     if (mat.empty() || size <= 0 || world_size <= 0 || mat.size() < static_cast<size_t>(size) * static_cast<size_t>(size)) return false;

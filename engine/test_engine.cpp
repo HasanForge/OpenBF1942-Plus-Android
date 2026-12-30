@@ -495,6 +495,23 @@ int main() {
             for (int k = 0; k < 16; ++k) assert(std::fabs(a.m[k] - b.m[k]) < 1e-4f);
         }
         assert(parse_terrain_con("GeometryTemplate.worldSize 1\nGeometryTemplate.yScale 1\nGeometryTemplate.file h\nGeometryTemplate.texBaseName \"a\\Tx\"\n").tex_base == "a\\Tx");
+        {  // water: the shore's own opacity on dry ground, then clear to opaque and shallow to deep colour with the depth
+            WaterLook w;
+            w.shore_alpha = 0.8f, w.alpha_depth = 2, w.colour_depth = 4;
+            assert(w.at(-1)[3] == 0.8f && w.at(-1)[0] == 1 && w.at(0)[3] == 0 && w.at(1)[3] == 0.5f && w.at(9)[3] == 1);
+            assert(std::fabs(w.at(2)[0] - 0.65f) < 1e-5f && std::fabs(w.at(9)[2] - 0.3f) < 1e-5f);
+            w.alpha_depth = 0;  // Berlin, Bocage: opaque at once
+            assert(w.at(0)[3] == 1);
+        }
+        {  // R5G6B5, as the water's normal maps: straight up is green
+            std::vector<uint8_t> d(130, 0);
+            const uint32_t pf[6] = {0x40, 0, 16, 0xF800, 0x7E0, 0x1F}, one = 1;
+            std::memcpy(d.data(), "DDS ", 4), std::memcpy(&d[12], &one, 4), std::memcpy(&d[16], &one, 4), std::memcpy(&d[80], pf, sizeof pf);
+            d[128] = 0xE0, d[129] = 0x07;
+            assert((dds_decode(d).rgba == std::vector<uint8_t>{0, 255, 0, 255}));
+            d.pop_back();
+            assert(throws([&] { dds_decode(d); }));
+        }
         assert(throws([] { parse_terrain_con("GeometryTemplate.worldSize nan\nGeometryTemplate.yScale 1\nGeometryTemplate.file h\n"); }));
     }
 

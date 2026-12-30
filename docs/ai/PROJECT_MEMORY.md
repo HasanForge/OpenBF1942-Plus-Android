@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Water as the original draws it
+
+- The flat blue plane is gone: two moving layers, colour and opacity by depth, and the sun's glitter from the normal map, all from each level's `Water.*` settings ([terrain.md](../formats/terrain.md#water-water-in-initcon)). `dds_decode` reads R5G6B5.
+- Open: comparison with an original capture.
+
 ## 2026-12-29 — Light, fog and ground as the original draws them, hands on the gun
 
 - From three captures of Kursk by the maintainer and the Mac client's code: the terrain detail is added, not multiplied; the sky has no fog; the fog's default range and the order of its settings; the sun was half a turn round, which made up for normals the shader flipped ([terrain.md](../formats/terrain.md#sky-sun-fog-light-initcon-initskyandsuncon)). Battle of the Bulge has its ground: its texture path is quoted.

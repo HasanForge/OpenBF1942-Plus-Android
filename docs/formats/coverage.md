@@ -6,7 +6,7 @@ Every file type in the retail archives (bf1942 + XPack1 + XPack2) and how far it
 |---|---|---|---|---|
 | `.rfa` | archives | 2.2 GB | done | [rfa.md](rfa.md) |
 | `.con`, `.inc` | 5,298 | 18 MB | done | interpreter, [conscript.md](conscript.md) |
-| `.dds` | 5,246 | 1.4 GB | done for DXT1/3/5 | public format; C++ decoder |
+| `.dds` | 5,246 | 1.4 GB | done for DXT1/3/5 and R5G6B5 | public format; C++ decoder |
 | `.tga` | 3,591 | 223 MB | uncompressed 24/32-bit, 8-bit colour-mapped, 8-bit gray | public format; object lightmaps are colour-mapped |
 | `.rs` | 2,619 | 1 MB | done | shader text, [sm.md](sm.md#shader-file-rs) |
 | `.sm` | 2,527 | 191 MB | geometry, collision triangles and footer done | collision tree, portal block contents, `alpha` open, [sm.md](sm.md) |

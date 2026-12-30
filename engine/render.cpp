@@ -65,6 +65,11 @@ uniform sampler2D tex;
 uniform int ntiles;
 uniform float world;
 uniform int mode;  // 0 terrain, 1 water, 2 mesh, 3 skinned mesh, 4 sky, 5 collision lines, 6 effect mesh
+uniform sampler2D water2;    // Water.texLayer2 (texLayer1 is tex)
+uniform sampler2D water_n;   // Water.normalMap: green up
+uniform vec3 water_tile;     // repeats per 16 m: layer 1, layer 2, normal map
+uniform vec2 water_shift[3];
+uniform vec3 water_light, water_specular;
 uniform vec4 tint;  // mode 6: the particle's colour
 uniform vec3 sun_dir;    // towards the sun
 uniform vec3 ambient;
@@ -81,7 +86,18 @@ void main() {
     if (mode == 4) { color = vec4(texture(tex, tuv).rgb, 1.0); return; }  // drawn before the fog is set (RenderSetup::renderWorld)
     if (mode == 5) { color = vec4(1.0, 0.15, 0.1, 1.0); return; }
     if (mode == 6) { color = fogged(texture(tex, tuv) * tint); return; }  // unlit
-    if (mode == 1) { color = fogged(vec4(0.12, 0.30, 0.45, 0.75)); return; }
+    if (mode == 1) {
+        // The original's two passes in one (PatchTerrainShader::beginPass): layer 1 x layer 2 x the vertex colour, then
+        // added on top the sun's glitter: normal map . half vector x specular colour. Both weigh by the depth's opacity.
+        vec2 at = wpos.xz / 16.0;
+        vec3 c = texture(tex, at * water_tile.x + water_shift[0]).rgb * texture(water2, at * water_tile.y + water_shift[1]).rgb * wnrm;
+        vec3 r = reflect(normalize(wpos - cam_pos), vec3(0.0, 1.0, 0.0));
+        vec3 h = normalize(normalize(vec3(-r.x, r.y, -r.z)) + water_light);
+        vec3 n = texture(water_n, at * water_tile.z + water_shift[2], min(0.0, abs(cam_pos.y - wpos.y) * 0.3 - 5.0)).rgb * 2.0 - 1.0;
+        c = min(c, 1.0) + water_specular * clamp(dot(n, h), 0.0, 1.0);
+        color = vec4(fogged(vec4(c, 1.0)).rgb * tuv.x, tuv.x);  // premultiplied
+        return;
+    }
     vec4 base;
     if (mode >= 2) {
         base = texture(tex, tuv);
@@ -336,6 +352,9 @@ struct Renderer::Impl {
     std::string hud_font;
     GLsizei terrain_count = 0;
     size_t water_first = 0;
+    int water_count = 0;
+    GLuint water_tex[3] = {};                     // layer 1, layer 2, normal map
+    float water_scroll[6] = {}, water_tile[3] = {1, 1, 1}, water_light[3] = {}, water_specular[3] = {};  // scroll: repeats per second
     float ws = 0, fogc[3] = {};
     std::string sky_rot;
     std::unique_ptr<GpuMesh> sky;
@@ -494,8 +513,39 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     float wl = info.water_level;
     ws = info.world_size;
     water_first = verts.size() / 10;
-    for (auto [x, z] : {std::pair{0.f, 0.f}, {ws, 0.f}, {ws, ws}, {0.f, 0.f}, {ws, ws}, {0.f, ws}})
-        verts.insert(verts.end(), {x, wl, z, 0, 1, 0, 0, 0, 0, 0});
+    // Water: vertices every 16 m, as the original's, their colour in the normal and their opacity in u.
+    const auto water_arg = [&](const char* key, const char* other = "") {
+        std::string v;
+        for (auto& [k, a] : con.settings["water"])
+            if ((k == key || k == other) && !a.empty()) v = a[0];
+        return v;
+    };
+    const auto water_num = [&](const char* key, float def) {
+        const std::string s = water_arg(key);
+        const float v = s.empty() ? def : static_cast<float>(std::atof(s.c_str()));
+        return std::isfinite(v) ? v : def;
+    };
+    const auto water_vec = [&](const std::string& s, float* v) {
+        if (s.empty()) return;
+        parse_vec3(s, v);
+        if (s.find('/') == std::string::npos) v[1] = v[2] = v[0];  // one value: grey
+    };
+    WaterLook look;
+    water_vec(water_arg("color", "shallowcolor"), look.shallow);  // one setting under two names
+    water_vec(water_arg("deepcolor"), look.deep);
+    look.colour_depth = water_num("watercolordepth", look.colour_depth);
+    look.alpha_depth = water_num("wateralphadepth", look.alpha_depth);
+    look.shore_alpha = std::clamp(water_num("watershallowalpha", look.shore_alpha), 0.0f, 1.0f);
+    const int wn = wl != 0 && hm.n > 1 ? static_cast<int>(std::ceil(ws / 16)) : 0;  // level 0: none (PatchTerrain::drawWater)
+    const auto water_vertex = [&](int i, int j) {
+        const float x = std::min(static_cast<float>(i) * 16, ws), z = std::min(static_cast<float>(j) * 16, ws);
+        const auto c = look.at(wl - terrain_height(hm, ws, x, z));
+        verts.insert(verts.end(), {x, wl, z, c[0], c[1], c[2], c[3], 0, 0, 0});
+    };
+    for (int j = 0; j < wn; ++j)
+        for (int i = 0; i < wn; ++i)
+            for (auto [a, b] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}}) water_vertex(i + a, j + b);
+    water_count = wn * wn * 6;
     std::vector<uint32_t> idx;
     idx.reserve(static_cast<size_t>(n - 1) * (n - 1) * 6);
     for (int r = 0; r + 1 < n; ++r)
@@ -647,6 +697,27 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
         } else if (k == "fogstart" && v < view_dist && v < fog_end) fog_start = v;
         else if (k == "fogend" && v < view_dist) fog_end = v;
     }
+    if (water_count > 0) {
+        const char* const tex[3] = {"texlayer1", "texlayer2", "normalmap"};
+        const char* const tile[3] = {"tilelayer1", "tilelayer2", "tilenormalmap"};
+        const char* const speed[3] = {"scrolllayer1", "scrolllayer2", "scrollnormalmap"};
+        const char* const dir[3] = {"scrolldirection1", "scrolldirection2", "scrolldirectionnormalmap"};
+        const float dir0[3][3] = {{0, 1, 0}, {1, 0, 0}, {0, 1, 0}};
+        for (int k = 0; k < 3; ++k) {
+            water_tex[k] = textures->get(water_arg(tex[k]));
+            water_tile[k] = water_num(tile[k], 1);
+            float d[3] = {dir0[k][0], dir0[k][1], 0};
+            if (const std::string s = water_arg(dir[k]); !s.empty()) d[0] = d[1] = 0, parse_vec3(s, d);
+            const float l = std::sqrt(d[0] * d[0] + d[1] * d[1]), v = l > 0 ? water_num(speed[k], 0) / l : 0;
+            water_scroll[k * 2] = d[0] * v, water_scroll[k * 2 + 1] = d[1] * v;
+        }
+        // the light's height shrunk by specularStreakFactor: the glitter becomes a streak towards the sun
+        water_vec(water_arg("lightdirection"), water_light);
+        water_light[1] *= water_num("specularstreakfactor", 1);
+        const float l = std::sqrt(water_light[0] * water_light[0] + water_light[1] * water_light[1] + water_light[2] * water_light[2]);
+        for (float& c : water_light) c = l > 0 ? c / l : 0;
+        if (water_num("specularenable", 0) != 0) water_specular[0] = water_specular[1] = water_specular[2] = 1, water_vec(water_arg("specularcolor"), water_specular);
+    }
     sky_rot = setting("sky", "setrotangle");
     std::string sky_file;
     if (con.templates.count("geometrytemplate") && con.templates["geometrytemplate"].count("skybox"))
@@ -772,6 +843,8 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
     glUniform1i(glGetUniformLocation(prog, "tiles"), 1);
     glUniform1i(glGetUniformLocation(prog, "lmap"), 2);
     glUniform1i(glGetUniformLocation(prog, "detail"), 3);
+    glUniform1i(glGetUniformLocation(prog, "water2"), 4);
+    glUniform1i(glGetUniformLocation(prog, "water_n"), 5);
     glUniform1f(glGetUniformLocation(prog, "detail_scale"), detail_scale);
     glUniform1f(glGetUniformLocation(prog, "lm_scale"), 2.0f);
     u_scroll = glGetUniformLocation(prog, "scroll"), u_sprite = glGetUniformLocation(prog, "sprite"), u_has_lm = glGetUniformLocation(prog, "has_lm");
@@ -993,7 +1066,18 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         glBindVertexArray(vao);
         glEnable(GL_BLEND);
         glUniform1i(u_mode, 1);
-        glDrawArrays(GL_TRIANGLES, static_cast<GLint>(water_first), 6);
+        if (water_count > 0) {
+            float shift[6];
+            for (int k = 0; k < 6; ++k) shift[k] = std::fmod(seconds * water_scroll[k], 1.0f);
+            glUniform2fv(glGetUniformLocation(prog, "water_shift"), 3, shift);
+            glUniform3fv(glGetUniformLocation(prog, "water_tile"), 1, water_tile);
+            glUniform3fv(glGetUniformLocation(prog, "water_light"), 1, water_light);
+            glUniform3fv(glGetUniformLocation(prog, "water_specular"), 1, water_specular);
+            for (int k = 2; k >= 0; --k) glActiveTexture(k ? GL_TEXTURE3 + static_cast<GLenum>(k) : GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D, water_tex[k]);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glDrawArrays(GL_TRIANGLES, static_cast<GLint>(water_first), water_count);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
         glDisable(GL_BLEND);
         {  // tracers (setTracerTemplate rounds): Tracer_Projectile's TLight_m1, a 1 m glowing rod along z, trailing the
             // round, scaled by its tracerScaler 50 (shortcut: scaled whole; how the original applies the scaler is unread)

@@ -1,5 +1,6 @@
 // Terrain: Init/Terrain.con settings + Heightmap.raw. Spec: docs/formats/terrain.md
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -29,6 +30,14 @@ struct Heightmap {
 Heightmap load_heightmap(const std::vector<uint8_t>& raw, float y_scale);
 // Terrain height under world (x, z), bilinear between samples, clamped to the edge.
 float terrain_height(const Heightmap& hm, float world_size, float x, float z);
+
+// The water's colour and opacity by depth (Water.* in Init.con); defaults as in the original (WaterPatch::WaterPatch).
+struct WaterLook {
+    float shallow[3] = {1, 1, 1}, deep[3] = {0.3f, 0.3f, 0.3f};
+    float colour_depth = 5, alpha_depth = 1.7f;  // metres to the deep colour, to full opacity
+    float shore_alpha = 0;                       // opacity where the ground is above the water
+    std::array<float, 4> at(float depth) const;  // depth < 0: dry ground
+};
 
 // What the original counts as outside the world (terrain.md): past the combat area (game.setActiveCombatArea x z
 // width height; area[2] <= 0: the whole terrain) or on a material-map cell of 7 (mat: row = z, size per side).
