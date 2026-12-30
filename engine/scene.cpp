@@ -79,7 +79,10 @@ struct Builder {
                     const std::vector<uint8_t> sm = vfs.read(p);
                     if (sm.size() > 32 && sm[0] == 10 && sm[32]) lm = own;
                 }
-                return void(out.push_back({p, world, type == "animatedmesh" ? skin : "", anim.skeleton, anim.states, lm, owner, anim.spawned, anim.spawn, anim.bone, team, {}, {}, anim.cockpit}));
+                out.push_back({p, world, type == "animatedmesh" ? skin : "", anim.skeleton, anim.states, lm, owner, anim.spawned, anim.spawn, anim.bone, team, {}, {}, anim.cockpit});
+                for (auto& [k, a] : g->props)
+                    if (k == "texturefademaxdist" && !a.empty()) out.back().fade = std::max(static_cast<float>(std::atof(a[0].c_str())), 1.0f);
+                return;
             }
         ++skipped["missing mesh file"];
     }

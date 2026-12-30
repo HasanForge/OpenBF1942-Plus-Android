@@ -94,6 +94,7 @@ uniform vec4 tint;  // mode 6: the particle's colour
 uniform int sprite;
 uniform int unlit;          // the material's "lighting false"
 uniform float alpha_ref;    // the material's alphaTestRef
+uniform float opacity;      // instead of the texture's alpha; below 0: that one
 uniform vec3 shade;
 uniform vec3 fog_color;
 uniform vec2 fog_range;  // start, end (metres)
@@ -130,7 +131,8 @@ void main() {
     if (mode >= 2) {
         base = texture(tex, tuv);
         // Foliage: cut out by the full-size texture's alpha; mipmapped, thin leaves fell under the threshold with distance.
-        if (sprite == 1 ? textureLod(tex, tuv, 0.0).a < 0.5 : base.a <= alpha_ref) discard;
+        if (sprite == 1 ? textureLod(tex, tuv, 0.0).a < 0.5 : opacity < 0.0 && base.a <= alpha_ref) discard;
+        if (opacity >= 0.0) base.a = opacity;
     } else {
         vec2 uv = clamp(wpos.xz / world, 0.0, 0.9999) * float(ntiles);
         ivec2 t = ivec2(floor(uv));
@@ -295,6 +297,7 @@ struct GpuMesh {
         size_t offset;  // bytes into the index buffer
         bool blend = false, additive = false;  // .rs transparent; blendDest one
         bool depth = true, unlit = false, mirror = false;  // depthWrite; lighting false; envmap
+        bool fade = false;                     // textureFade: the farther, the more solid
         float alpha_ref = 0;                   // alphaTestRef
         float diffuse[3] = {1, 1, 1}, specular[4] = {0, 0, 0, 20};  // materialDiffuse; materialSpecular and its power
     };
@@ -350,7 +353,8 @@ std::unique_ptr<GpuMesh> upload_sm(const SmMesh& m, const std::string& path, con
                 std::istringstream in(s->second.at(k));
                 for (float x; n-- > 0 && in >> x;) *v++ = x;
             };
-            p.blend = is("transparent", "true"), p.additive = p.blend && is("blenddest", "one"), p.depth = !is("depthwrite", "false"), p.unlit = is("lighting", "false"), p.mirror = is("envmap", "true");
+            p.blend = is("transparent", "true"), p.additive = p.blend && is("blenddest", "one"), p.depth = !is("depthwrite", "false"), p.unlit = is("lighting", "false"), p.mirror = is("envmap", "true"), p.fade = is("texturefade", "true");
+            if (p.fade) p.blend = true, p.depth = p.additive = false;
             if (!p.blend) numbers("alphatestref", &p.alpha_ref, 1);
             numbers("materialdiffuse", p.diffuse, 3), numbers("materialspecularpower", p.specular + 3, 1);
             if (is("lightingspecular", "true")) std::fill_n(p.specular, 3, 1.0f), numbers("materialspecular", p.specular, 3);
@@ -1335,13 +1339,13 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
         for (size_t i = 0; i < scene.size(); ++i)
             if (scene[i].cockpit == 2 && scene[i].world.m[13] > -5000) overlay[i] = 1, fov1p = fov1p > 0 ? fov1p : 1.0f;
         const GLint u_shade = glGetUniformLocation(prog, "shade");
-        const GLint u_mirror = glGetUniformLocation(prog, "mirror");
+        const GLint u_mirror = glGetUniformLocation(prog, "mirror"), u_opacity = glGetUniformLocation(prog, "opacity");
         glActiveTexture(GL_TEXTURE7), glBindTexture(GL_TEXTURE_CUBE_MAP, surroundings), glActiveTexture(GL_TEXTURE0);
         const GLint u_unlit = glGetUniformLocation(prog, "unlit"), u_ref = glGetUniformLocation(prog, "alpha_ref"),
                     u_mat_diffuse = glGetUniformLocation(prog, "mat_diffuse"), u_mat_specular = glGetUniformLocation(prog, "mat_specular");
         auto draw_at = [&](size_t i, const Mat4& at, size_t whose, bool blended) {
             const DrawItem& item = scene[i];
-            float dx = at.m[12] - cam.x, dz = at.m[14] - cam.z;
+            float dx = at.m[12] - cam.x, dy = at.m[13] - cam.y, dz = at.m[14] - cam.z;
             if (dx * dx + dz * dz > 1500.f * 1500.f) return;  // shortcut: plain distance cull, no LOD
             if (!item_mesh[i] || !item_mesh[i]->vao) return;
             const GpuMesh& g = *item_mesh[i];
@@ -1369,6 +1373,7 @@ void Renderer::Impl::draw(const std::vector<DrawItem>& scene, const Camera& cam,
             if (rolls) glUniform2f(u_scroll, item.uv[0], item.uv[1]);
             for (auto& p : g.parts) {
                 if (p.blend != blended) continue;
+                glUniform1f(u_opacity, p.fade ? std::min((dx * dx + dy * dy + dz * dz) / (item.fade * item.fade), 1.0f) : -1.0f);
                 glUniform1i(u_mirror, p.mirror && sunny && surroundings), glUniform1i(u_unlit, p.unlit), glUniform1f(u_ref, p.alpha_ref), glUniform3fv(u_mat_diffuse, 1, p.diffuse), glUniform4fv(u_mat_specular, 1, p.specular);
                 if (blended) glDepthMask(p.depth ? GL_TRUE : GL_FALSE), glBlendFunc(GL_SRC_ALPHA, p.additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
                 glBindTexture(GL_TEXTURE_2D, p.tex);

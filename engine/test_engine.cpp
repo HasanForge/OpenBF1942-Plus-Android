@@ -1238,7 +1238,7 @@ int main() {
     // inside (2); the tree's nodes come back in pre-order with their depth, the Camera among them.
     {
         Vfs vfs;
-        std::string c = "GeometryTemplate.create StandardMesh Out_M1\nGeometryTemplate.file Out_M1\n"
+        std::string c = "GeometryTemplate.create StandardMesh Out_M1\nGeometryTemplate.file Out_M1\nGeometryTemplate.textureFadeMaxDist 70\n"
                         "GeometryTemplate.create StandardMesh 1P_In_M1\nGeometryTemplate.file 1P_In_M1\n"
                         "ObjectTemplate.create SimpleObject Ext\nObjectTemplate.geometry Out_M1\nObjectTemplate.setAnimatedTextureSpeed -0.006/0\n"
                         "ObjectTemplate.create SimpleObject Int\nObjectTemplate.geometry 1P_In_M1\n"
@@ -1260,6 +1260,7 @@ int main() {
         std::vector<DrawItem> items = build_object(con, vfs, "Tank", Mat4::identity(), skipped, nullptr, nullptr, false, &nodes);
         assert(items.size() == 2 && items[0].cockpit == 1 && items[1].cockpit == 2);
         assert(items[0].lightmap == "texture/objectlightmaps/out_m1.tga" && items[1].lightmap.empty());  // only where the mesh says so
+        assert(items[0].fade == 70 && items[1].fade == 200);
         assert(items[0].casts && items[1].casts);  // the vehicle says it for its parts
         assert(!build_object(con, vfs, "Pit", Mat4::identity(), skipped)[0].casts);
         assert(items[0].uv_speed[0] == -0.006f && items[1].uv_speed[0] == 0);  // a track's texture, its own geometry's only

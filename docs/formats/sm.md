@@ -82,7 +82,8 @@ How the original draws a material (`StandardMeshShaderBuilder::endShader`, `Stan
 | `alphaTestRef` | 0 | texels whose alpha is not above it are left out; 0 where `transparent` |
 | `transparent`, `blendSrc`, `blendDest`, `depthWrite` | false, source alpha, 1 − source alpha, true | blended over the solid parts |
 | `envmap` | false | true (538 materials of the base game: planes, guns, glass): mirrors the level's surroundings where the texture's alpha is low, lit texture × alpha + mirror × (1 − alpha); not in the [shadow](terrain.md#objects-in-the-shadow-lightmapshadowbitslsb), nor on meshes with a lightmap |
-| `textureFade`, `twosided` | false | not used by the viewer |
+| `textureFade` | false | true (71 buildings, always the black `texture/black_o`): a panel in a doorway or window, opacity = distance² / `GeometryTemplate.textureFadeMaxDist`² (200 m unless set; 70 to 100 where it is), at most 1: dark from afar, open from near |
+| `twosided` | false | not used by the viewer, which draws both sides of everything |
 
 The surroundings are a cube: the level's `ShaderManager.setTextureParam envmap` names a `.rcm`, a text of six lines, `PositiveX = <picture>` and so on. The cube is turned 180° about y: read in the code, and its brightest spot lies 178° to 180° from the sun in El Alamein, Gazala, Kursk and Omaha Beach. Coral Sea's names a folder that does not exist (`corall_sea`), so nothing mirrors there.
 

@@ -2,6 +2,11 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Doorways are dark from afar
+
+- `textureFade` read and drawn ([sm.md](../formats/sm.md#shader-file-rs)): from 70 m a barn's door is black, near it opens. It was missing: its texture has no alpha, so it was cut out.
+- Frame time measured on Windows, RTX 5080, 1280 × 720, spawn views of 8 levels: 1.7 to 3.0 ms. Weaker cards not measured.
+
 ## 2026-12-30 — Four ships wear their own lightmaps
 
 - `Texture/ObjectLightmaps` belongs to hulls whose mesh sets the byte version 10 adds: Fletcher, Hatsuzuki, Prince of Wales, Shokaku ([terrain.md](../formats/terrain.md#object-lightmaps-mapobjectlightmaps)). Checked by eye on Midway and Guadalcanal: the island's shadow lies on the Shokaku's deck.
