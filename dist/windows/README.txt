@@ -41,8 +41,8 @@ Joining our server with the original game (please test)
 
       From another PC, put the server PC's address instead of 127.0.0.1.
    It does not show in the game's server list. Played by one person, on
-   Berlin, El Alamein and Midway: on foot, tanks, aircraft, ships. Other
-   levels and several people at once are what we most need tried.
+   Berlin, El Alamein, Midway and Kursk: on foot, tanks, aircraft, ships.
+   Other levels and several people at once are what we most need tried.
    It is a test server: use it at home or with people you trust, not as a
    public server on the internet.
 
