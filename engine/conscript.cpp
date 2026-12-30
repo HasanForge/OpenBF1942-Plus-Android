@@ -16,6 +16,10 @@ std::string menu_texture(std::string icon) {
     icon = lower(std::move(icon));
     icon.erase(std::remove(icon.begin(), icon.end(), '"'), icon.end());
     if (const size_t dot = icon.rfind('.'); dot != std::string::npos) icon.erase(dot);
+    if (icon.rfind("../", 0) == 0) {  // a level's own picture: '../Bf1942/Levels/Wake/Menu/x.tga', or with ../../ (both in retail files)
+        while (icon.rfind("../", 0) == 0) icon.erase(0, 3);
+        return icon;
+    }
     return "menu/texture/" + icon;
 }
 

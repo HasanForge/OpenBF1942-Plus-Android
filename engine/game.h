@@ -508,6 +508,10 @@ private:
         WeaponDef mine, pack;  // engineers: landmines laid near flags its team holds, packs left by enemy vehicles
         Ammo mines, packs;
         float next_mine = 0;
+        WeaponDef wrench;  // engineers mend vehicles near them with it
+        Ammo wrench_charge;
+        int patient = -1;  // the vehicle it goes to mend
+        float next_patient = 0, next_mend = 0;
         float next_fire = 0, seen_at = -1, next_look = 0, last_shot = -10;
         bool was_reloading = false;
         int target = -2;  // -2 nobody, -1 the player, else a bot
@@ -669,6 +673,8 @@ private:
     static bool on_sidearm(const Bot& b, float t) {
         return !b.sidearm.name.empty() && !b.ammo.unlimited && b.ammo.rounds == 0 && b.ammo.spare == 0 && !b.ammo.reloading(t);
     }
+    static constexpr float kTipped = 0.7071f;  // a vehicle whose up axis rises less lies on its side (BBChange::isUpsideDown)
+    int patient(const Bot& b) const;
     void lay_charges(Bot& b, size_t bi, float t);
     void board(Bot& b, float t);
     void crew(Bot& b, float t, float step, const float* target, int target_veh);
@@ -697,6 +703,7 @@ private:
     size_t add_weapon_items(const std::string& weapon);    // appends a hand weapon's parts far below; returns the count
     void select(size_t i);
     WeaponBar weapon_bar_;
+    bool map_drawn_ = false;    // the level has a picture for the minimap
     bool wheel_sound_ = false;  // the wheel turned: heard in the next step
     std::vector<std::string> weapon_icons() const;  // the kit's addWeaponIcon pictures, by item
     void menu_sound(int patch);                     // of menu/menusound.ssc, at the ear

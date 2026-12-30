@@ -262,6 +262,8 @@ static void test_replica() {
 }
 
 int main() {
+    assert(menu_texture("Load/Eastern2.tga") == "menu/texture/load/eastern2" && menu_texture("\"Ingame/x.tga\"") == "menu/texture/ingame/x");
+    assert(menu_texture("../Bf1942/Levels/Wake/Menu/thumbnail.tga") == "bf1942/levels/wake/menu/thumbnail" && menu_texture("../../bf1942/levels/a/b.tga") == "bf1942/levels/a/b");
     test_replica();
     // Same streams as tools/test_rfa.py.
     auto a = lzo({20, 'a', 'b', 'c', 0x11, 0, 0}, 3);
@@ -2336,6 +2338,13 @@ int main() {
         info.icons = {near, far};
         std::vector<HudQuad> mq = hud_layout(f, info, 640, 480);
         assert(mq.size() == 21);  // 12 + frame + map + 3 + 3 grid lines + the near marker
+        info.map_drawn = true;
+        assert(hud_layout(f, info, 640, 480).size() == 15);  // the level's own picture has the grid in it
+        info.map_area[0] = 300, info.map_area[1] = 200, info.map_area[2] = info.map_area[3] = 400;  // and covers the combat area only
+        std::vector<HudQuad> aq = hud_layout(f, info, 640, 480);
+        auto own = std::find_if(aq.begin(), aq.end(), [](const HudQuad& q) { return q.tex == "@minimap"; });
+        assert(std::fabs(own->u0) < 1e-6f && std::fabs(own->u1 - 1) < 1e-6f && std::fabs(own->v0 - 1) < 1e-6f && std::fabs(own->v1) < 1e-6f);
+        std::fill(info.map_area, info.map_area + 4, 0.0f), info.map_drawn = false;
         auto map = std::find_if(mq.begin(), mq.end(), [](const HudQuad& q) { return q.tex == "@minimap"; });
         assert(map != mq.end() && std::fabs(map->u0 - 0.3f) < 1e-6f && std::fabs(map->u1 - 0.7f) < 1e-6f && map->v0 > map->v1);
         const HudQuad& dot = *std::find_if(mq.begin(), mq.end(), [&](const HudQuad& q) { return q.tex == near.tex; });  // 125 m east of 200
@@ -2468,12 +2477,12 @@ int main() {
         assert(ml.file("Sub")->obj("next_node") == ml.named("Flag") && !ml.file("Layer")->obj("next_node"));
         MenuInput in;
         MenuFrame f = menu_layout(menu, in, 1600, 600);  // twice as wide: x stretched
-        assert(f.quads.size() == 2 && f.quads[0].tex == "menu/texture/Menu/x_64" && f.quads[1].tex == "menu/texture/b");
+        assert(f.quads.size() == 2 && f.quads[0].tex == "menu/texture/menu/x_64" && f.quads[1].tex == "menu/texture/b");
         assert(f.quads[0].x == 20 && f.quads[0].y == 20 && f.quads[0].w == 128 && f.quads[0].h == 32 && f.quads[1].x == 200);
         MemeObject part, variable;  // a picture named by the game's variables
         part.cls = "StringData", part.fields["value"].str = "Kits/a.tga";
         variable.cls = "VariablePictureNode", variable.fields["first_part"].obj = &part;
-        assert(menu_layout(&variable, in, 800, 600).quads.at(0).tex == "menu/texture/Kits/a");
+        assert(menu_layout(&variable, in, 800, 600).quads.at(0).tex == "menu/texture/kits/a");
         ml.named("Flag")->fields["value"].num = 0;
         in.mouse_x = 140, in.mouse_y = 10, in.click = true;  // inside the button's 50 x 20
         f = menu_layout(menu, in, 800, 600);

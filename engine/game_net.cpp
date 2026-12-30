@@ -9,11 +9,12 @@ namespace obf {
 
 void Game::equip(Bot& b) {
     b.weapon = weapon_def(con, primary(b.team, b.kit));
-    b.grenade = b.mine = b.pack = b.sidearm = WeaponDef{};
+    b.grenade = b.mine = b.pack = b.wrench = b.sidearm = WeaponDef{};
     b.loadout.clear();
     for (const std::string& w : kit_weapons(b.team, b.kit)) {
         WeaponDef g = weapon_def(con, w);
         if (b.human) b.loadout.push_back({g, Ammo::full(g)});
+        if (g.heals && lower(g.name) == "repairpack") b.wrench = g;
         WeaponDef& slot = g.bounce && g.radius > 0 && g.ttl < 60 ? b.grenade
                         : g.bounce && g.near > 0 ? b.mine
                         : g.bounce ? b.pack
@@ -21,7 +22,7 @@ void Game::equip(Bot& b) {
         if (&slot != &g && slot.name.empty()) slot = g;
     }
     b.ammo = Ammo::full(b.weapon);
-    b.grenades = Ammo::full(b.grenade), b.side_ammo = Ammo::full(b.sidearm), b.mines = Ammo::full(b.mine), b.packs = Ammo::full(b.pack);
+    b.grenades = Ammo::full(b.grenade), b.side_ammo = Ammo::full(b.sidearm), b.mines = Ammo::full(b.mine), b.packs = Ammo::full(b.pack), b.wrench_charge = Ammo::full(b.wrench);
     if (!b.human) return;
     b.sidearm = WeaponDef{};  // a person's pistol is one more weapon to take in hand
     b.slot = b.loadout.size();

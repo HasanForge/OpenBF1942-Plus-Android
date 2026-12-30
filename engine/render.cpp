@@ -625,7 +625,15 @@ Renderer::Impl::Impl(const Vfs& vfs_, Con& con, const Heightmap& hm, const Terra
             }
     }
     glActiveTexture(GL_TEXTURE0);
-    minimap_tex = upload_texture(Image{mm_n, mm_n, mm});
+    Image map{mm_n, mm_n, mm};
+    if (const std::string own = con.level_dir + "/textures/ingamemap.dds"; vfs.has(own)) {  // drawn by hand, with water, grid and the outside hatched
+        map = dds_decode(vfs.read(own));
+        const size_t row = static_cast<size_t>(map.w) * 4;
+        for (int a = 0, b = map.h - 1; a < b; ++a, --b)  // its first row is the north, ours z = 0
+            std::swap_ranges(&map.rgba[static_cast<size_t>(a) * row], &map.rgba[static_cast<size_t>(a) * row] + row, &map.rgba[static_cast<size_t>(b) * row]);
+        for (size_t k = 3; k < map.rgba.size(); k += 4) map.rgba[k] = 255;
+    }
+    minimap_tex = upload_texture(map);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glActiveTexture(GL_TEXTURE1);

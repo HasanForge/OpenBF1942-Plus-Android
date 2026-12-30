@@ -426,6 +426,7 @@ Game::Game(const Vfs& vfs_, Con& con_, const Heightmap& hm_, const TerrainInfo& 
     }
     // Combat: damage tables, the soldier's kit weapon.
     damage = damage_table(con.settings["materialmanager"]);
+    map_drawn_ = vfs.has(con.level_dir + "/textures/ingamemap.dds");
     hand = weapon_def(con, weapon_name);
     for (const std::string& w : kit_weapons(team, opt.kit)) loadout.push_back({weapon_def(con, w), Ammo::full(weapon_def(con, w))});
     if (loadout.empty() && !hand.name.empty()) loadout.push_back({hand, Ammo::full(hand)});
@@ -985,6 +986,7 @@ std::vector<std::string> Game::weapon_icons() const {
 void Game::menu_sound(int patch) { sounds.push_back({soldier_tmpl, {cam.x, cam.y, cam.z}, -1, false, false, "menu/menusound.ssc", patch}); }
 
 bool Game::choose_weapon(GameInput& in) {
+    if (in.wheel && opt.spawn_screen && (spawn.open || player_dead)) spawn.kit = (spawn.kit + (in.wheel > 0 ? 1 : 4)) % 5;  // the spawn screen's kits
     if (player < 0 || player_dead || cur >= 0 || spawn.open) return weapon_bar_.until = -1, false;
     if (in.wheel) {
         weapon_bar_.turn(in.wheel, static_cast<int>(weapon_icons().size()), hand.item, now);
@@ -2080,7 +2082,7 @@ void Game::board(Bot& b, float t) {
         if (v.wrecked || v.fixed || (v.team && v.team != b.team)) continue;
         Mat4 m = phys.transform(v.id);
         float dx = m.m[12] - b.pos[0], dz = m.m[14] - b.pos[2];
-        if (dx * dx + dz * dz > (10 + v.len) * (10 + v.len)) continue;
+        if (dx * dx + dz * dz > (10 + v.len) * (10 + v.len) || v.hp <= v.loss.critical || (!v.ship && m.m[5] < kTipped)) continue;
         int s = -1, aboard = 0;
         for (const Seat& st : v.seats) aboard += st.who != -2;
         if (v.seats[0].who == -2 && !v.team && !big) s = 0;
@@ -2155,6 +2157,25 @@ void Game::leave(Bot& b) {
     b.veh = b.vseat = -1;
 }
 
+// What an engineer bot goes to mend: of the standing vehicles of its side or nobody's under 95 % of their hit points, the
+// one with the most damage for its distance (Mac client BBMedicAssist::calculateUrgency; its SCurve as a logistic).
+// shortcut: within 60 m, and not one on the move; which it knows of, the radio's calls and their weight against its
+// other errands are the original's own.
+int Game::patient(const Bot& b) const {
+    int best = -1;
+    float most = 0;
+    for (size_t i = 0; i < vehicles.size(); ++i) {
+        const Veh& v = vehicles[i];
+        const float part = v.hp / full_hp(v);
+        if (v.wrecked || v.ship || (v.team && v.team != b.team) || part >= 0.95f) continue;
+        const Mat4 m = phys.transform(v.id);
+        const float x = m.m[12] - b.pos[0], y = m.m[13] - b.pos[1], z = m.m[14] - b.pos[2], far = std::sqrt(x * x + y * y + z * z);
+        if (far > 60 || m.m[5] < kTipped || phys.speed(v.id) > 1) continue;
+        if (const float worth = (1 + std::exp(-9.3f * (part - 0.5f))) / std::max(far, 1.0f); worth > most) most = worth, best = static_cast<int>(i);
+    }
+    return best;
+}
+
 // Landing craft at the beach, or a vehicle hopelessly stuck: everyone gets out (and boards nothing for a minute).
 void Game::disembark(Veh& v, float t) {
     phys.drive(v.id, 0, 0);
@@ -2209,6 +2230,9 @@ void Game::crew(Bot& b, float t, float step, const float* target, int target_veh
     }
     (void)target_veh;
     if (v.fixed) return;  // a stationary gun is only aimed (bots do not board them: see board())
+    // Burning or on its side it is worth less to the original's bots than going on foot (Mac client BBChange), where a
+    // soldier can walk (isBailAllowed: not at sea). shortcut: planes are flown to the end.
+    if (!v.ship && !v.plane && (v.hp <= v.loss.critical || (m.m[5] < kTipped && phys.touching(v.id)))) return disembark(v, t);
     if (b.vseat != 0) return;
     if (v.plane) return fly(b, t, target);
     // Driving: the nearest flag its team does not hold that its vehicle map connects to (else straight off cliffs
@@ -2415,7 +2439,7 @@ void Game::think(float t, float step) {
         b.dead = false, b.hp = hitpoints(b.tmpl), b.yaw = sp->yaw, b.target = -2, b.seen_at = -1;
         b.ammo = Ammo::full(b.weapon), b.grenades = Ammo::full(b.grenade), b.side_ammo = Ammo::full(b.sidearm);
         b.dev = {}, b.pace[0] = b.pace[1] = 0;
-        b.mines = Ammo::full(b.mine), b.packs = Ammo::full(b.pack);
+        b.mines = Ammo::full(b.mine), b.packs = Ammo::full(b.pack), b.wrench_charge = Ammo::full(b.wrench), b.patient = -1;
         if (phys.set_posture(b.ch, 0)) b.posture = 0;
         b.veh = b.vseat = -1, b.want_veh = -1, b.path.clear(), b.path_goal = -1;
         phys.character_position(b.ch, b.pos);
@@ -2548,7 +2572,11 @@ void Game::think(float t, float step) {
         }
         b.seen_at = -1;
         if (b.posture != 0 && phys.set_posture(b.ch, 0)) b.posture = 0;  // up again to move on
-        board(b, t);
+        if (!b.wrench.name.empty()) {
+            b.wrench_charge.tick(t, b.wrench, step);
+            if (t >= b.next_patient) b.patient = patient(b), b.next_patient = t + 1;
+        }
+        if (b.patient < 0) board(b, t);
         if (b.veh >= 0) continue;
         // The flag it already runs for, while it can still take it; else the nearest one its team does not hold
         // (two flags at about the same distance would otherwise swap goals every step).
@@ -2665,6 +2693,18 @@ void Game::think(float t, float step) {
                 gi = static_cast<int>(game.flags.size() + depots.size()) + b.want_veh;
                 best = (gpos[0] - b.pos[0]) * (gpos[0] - b.pos[0]) + (gpos[2] - b.pos[2]) * (gpos[2] - b.pos[2]);
                 b.board_at = std::min(b.board_at, t + 0.5f);
+            }
+        }
+        if (b.patient >= 0 && !hunting) {
+            const Veh& v = vehicles[static_cast<size_t>(b.patient)];
+            const Mat4 vm = phys.transform(v.id);
+            std::copy(vm.m + 12, vm.m + 15, gpos), arrive = v.len + 1;
+            gi = static_cast<int>(game.flags.size() + depots.size()) + b.patient;
+            best = (gpos[0] - b.pos[0]) * (gpos[0] - b.pos[0]) + (gpos[2] - b.pos[2]) * (gpos[2] - b.pos[2]);
+            if (best <= arrive * arrive) {  // shortcut: with the rifle still in its hands
+                b.yaw = std::atan2(gpos[0] - b.pos[0], gpos[2] - b.pos[2]) * 57.29578f;
+                float unseen = 0;
+                heal(t, b.pos, b.team, b.tmpl, b.hp, b.wrench, b.wrench_charge, b.next_mend, unseen, static_cast<int>(bi));
             }
         }
         b.moving = gi >= 0 && best > arrive * arrive;
@@ -3534,7 +3574,7 @@ HudInfo Game::hud_info() const {
     }
     // minimap: flags (the owner's national flag, else a grey circle), vehicles with an icon (crew team colour,
     // empty ones grey), teammates on foot and the player (shortcut: enemies are never shown)
-    h.world = info.world_size;
+    h.world = info.world_size, h.map_drawn = map_drawn_;
     const float ally[4] = {0.55f, 0.75f, 1, 1}, axis[4] = {1, 0.55f, 0.45f, 1}, grey[4] = {0.85f, 0.85f, 0.85f, 1}, white[4] = {1, 1, 1, 1};
     auto colour = [&](int t) { return t == 1 ? axis : t == 2 ? ally : grey; };
     auto icon = [&](float x, float z, float yaw, const std::string& tex, float size, const float* c) {

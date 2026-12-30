@@ -296,9 +296,12 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
         const float mx = in.big_map ? kBigX : 621, my = in.big_map ? kBigY : 32, mw = in.big_map ? kBigSize : 173, mh = in.big_map ? kBigSize : 171;
         const MapView m = in.big_map ? big_view(in) : MapView{in.map_x, in.map_z, 200, 200};
         vsolid(mx - 1.5f, my - 1.5f, mw + 3, mh + 3, frame);
-        V(mx, my, mw, mh, "@minimap", (m.x - m.rx) / in.world, (m.z + m.rz) / in.world, (m.x + m.rx) / in.world, (m.z - m.rz) / in.world);
+        // the level's own picture covers what the large map shows: the combat area where there is one
+        const MapView all = in.map_drawn ? big_view(in) : MapView{in.world / 2, in.world / 2, in.world / 2, in.world / 2};
+        const float x0 = all.x - all.rx, z0 = all.z - all.rz, w = 2 * all.rx, d = 2 * all.rz;
+        V(mx, my, mw, mh, "@minimap", (m.x - m.rx - x0) / w, (m.z + m.rz - z0) / d, (m.x + m.rx - x0) / w, (m.z - m.rz - z0) / d);
         const float grid[4] = {1, 1, 1, 0.35f}, cell = in.world / 8;
-        for (int k = 1; k < 8; ++k) {
+        for (int k = 1; k < 8 && !in.map_drawn; ++k) {
             float gx = (static_cast<float>(k) * cell - m.x + m.rx) / (2 * m.rx), gz = (m.z + m.rz - static_cast<float>(k) * cell) / (2 * m.rz);
             if (gx > 0 && gx < 1) vsolid(mx + gx * mw, my, 0.5f, mh, grid);
             if (gz > 0 && gz < 1) vsolid(mx, my + gz * mh, mw, 0.6f, grid);
@@ -318,7 +321,7 @@ std::vector<HudQuad> hud_layout(const Font& f, const HudInfo& in, int w, int h) 
             if (s.chosen) marker({s.x, s.z, 0, "menu/texture/minimap/map_dot", 32});
         }
         // The player's grid cell, bottom left ("D4": columns A-H along x, rows 1-8 from the north), as the captures.
-        int col = std::clamp(static_cast<int>(in.map_x / cell), 0, 7), row = 7 - std::clamp(static_cast<int>(in.map_z / cell), 0, 7);
+        int col = std::clamp(static_cast<int>((in.map_x - x0) / w * 8), 0, 7), row = 7 - std::clamp(static_cast<int>((in.map_z - z0) / d * 8), 0, 7);
         if (!in.big_map) vtext(std::string(1, static_cast<char>('A' + col)) + std::to_string(row + 1), 627, 189, 10, white);
     }
     // Under the minimap: one 12 x 4.4 bar per control point in its owner's colour, every 22.5 units from x 634

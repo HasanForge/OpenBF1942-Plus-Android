@@ -1,5 +1,7 @@
 #include "menu.h"
 
+#include "conscript.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -98,7 +100,7 @@ struct Painter {
     void picture(const std::string& path, const State& s) {
         HudQuad q{s.x * sx, s.y * sy, s.w * sx, s.h * sy, 0, 0, 1, 1, {s.rgba[0], s.rgba[1], s.rgba[2], s.rgba[3]}};
         if (path.empty()) q.u0 = -1;  // no picture: the rectangle in the current colour
-        else q.tex = "menu/texture/" + path.substr(0, path.rfind('.'));  // 'Menu/x.tga' is menu/texture/menu/x.dds
+        else q.tex = menu_texture(path);
         out.quads.push_back(q);
     }
 

@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-29 — Level pictures, the level's own map, bots that mend and bail out
+
+- The maintainer saw no level pictures in the skirmish menu: nobody set its picture. The thumbnail shows now, and the level's loading picture while it loads ([meme.md](../formats/meme.md#drawing-the-menus-c-engine)). The minimap is the level's own `ingamemap.dds`, which hud.md had denied exists; the wheel goes through the kits on the spawn screen.
+- Bot engineers mend vehicles and crews leave burning or overturned ones, by our reading of the Mac client's `BBMedicAssist` and `BBChange` ([weapons.md](../formats/weapons.md#ai-implemented-placeholder)); scripted on five levels, sweep clean. Kursk played with the original client on our server: all well.
+- Documentation read against the code: a dozen claims overtaken since 2026-12-24 corrected (tracks, networking tried with the original, fog on the sky, sound loading), split tables joined. Open: bot medics, the loading screen's bar and briefing.
+
 ## 2026-12-29 — Vehicles burn down, break up on their backs and drown
 
 - At critical damage, upside down or under water a vehicle loses hit points once a second, as the Mac client's `Armor::update`, by each vehicle's own settings; the kill goes to who hit it in the last 2 s ([vehicles.md](../formats/vehicles.md#losing-hit-points-by-itself-implemented-not-compared-with-a-recording)).

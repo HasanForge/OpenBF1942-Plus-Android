@@ -335,6 +335,8 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
                 if (const MemeObject* o = meme.named(n)) sum += o->num("value");
             v->fields["value"].num = std::floor(sum / 3 * 25);
         }
+        if (MemeObject* v = meme.named("Skirmish/SkirmishMap"); v && levels.selected >= 0 && levels.selected < static_cast<int>(sk.levels.size()))
+            v->fields["value"].str = "../bf1942/levels/" + sk.levels[static_cast<size_t>(levels.selected)] + "/menu/thumbnail.tga";  // Level::getThumbnail
         if (!shot.empty() && typing.count(frame)) in.typed = typing[frame];
         SDL_GL_GetDrawableSize(win, &W, &H);
         renderer.clear(W, H);
@@ -398,6 +400,28 @@ struct Online {
         return view.playing() && me != all.end() ? me->second.team : 0;
     }
 };
+
+// The level's loading picture (game.setLoadPicture in its menu/init.con) in the window until the level is ready.
+// shortcut: without menu/LoadMenu's fades, progress bar and briefing around it.
+void show_loading(const char* dir, const char* mod, const std::string& level, bool gles) {
+    Vfs vfs;
+    vfs.mount_mod(dir, mod);
+    const std::string con = "bf1942/levels/" + lower(level) + "/menu/init.con", set = "game.setloadpicture ";
+    const std::string t = vfs.has(con) ? lower(text(vfs, con)) : "";
+    const size_t at = t.find(set);
+    if (at == std::string::npos) return;
+    std::string picture;
+    std::istringstream(t.substr(at + set.size())) >> picture;
+    SDL_SetMainReady();
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+    Window window(gles, kWindowW, kWindowH, false);
+    int w = 1, h = 1;
+    SDL_GL_GetDrawableSize(window.win, &w, &h);
+    Renderer renderer(vfs);
+    renderer.clear(w, h);
+    renderer.hud({HudQuad{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 0, 1, 1, {1, 1, 1, 1}, menu_texture(picture)}}, w, h, "");
+    SDL_GL_SwapWindow(window.win);
+}
 
 // The menu a game was started from, for Esc to open it again over the game.
 struct FromMenu {
@@ -505,6 +529,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         }
     }
 
+    if (shot.empty()) show_loading(argv[1], argv[2], argv[3], gles);
     Level level(argv[1], argv[2], argv[3], mode, objects);
     Vfs& vfs = level.vfs;
     const TerrainInfo& info = level.info;

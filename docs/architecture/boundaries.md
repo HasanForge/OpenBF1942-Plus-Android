@@ -21,7 +21,7 @@
 | `engine/audio.*` | `.wav`, `.ssc`, software mixer ([ADR 0006](adr/0006-audio.md)) | std only |
 | `engine/hud.*` | `.font`, HUD layout as quads | std only |
 | `engine/meme.*` | MemeFile 2.0 menus (port of `tools/meme.py`); a reference by name loads `menu/<name>` through a loader callback | std only |
-| `engine/menu.*` | `.dif` fonts; the menu tree laid out as quads, its actions (screen switches, variables, timeouts) | `meme`, `hud` (types) |
+| `engine/menu.*` | `.dif` fonts; the menu tree laid out as quads, its actions (screen switches, variables, timeouts) | `meme`, `hud` (types), `conscript` (`menu_texture`) |
 | `engine/spawnscreen.*` | the scoreboard, and the spawn screen: the original's kit panel from `menu/InGame` over the HUD's large map, clicks to the game's choice | `game`, `menu`, `hud`, `vfs` |
 | `engine/net.*` | the original's UDP transport packets and payload bit stream, in and out; no sockets ([network.md](../formats/network.md)) | std only |
 | `engine/udp.*` | non-blocking IPv4 UDP sockets and addresses; the only module touching sockets ([ADR 0007](adr/0007-udp-sockets.md)) | std, OS sockets (POSIX / Winsock) |
