@@ -59,17 +59,18 @@ cp -r "$ANDROID_DIR/java/com" "$BUILD/apk/java/"
 # 5. Dalvik bytecode.
 "$BT/d8" --release --lib "$PLATFORM/android.jar" --min-api "$API" --output "$BUILD/apk/dex" $(find "$BUILD/apk/classes" -name '*.class')
 
-# 6. Native libraries and classes.dex into the APK, aligned and signed with a debug key.
+# 6. Native libraries, classes.dex and the touch icons into the APK, aligned and signed with a debug key.
 python3 - "$BUILD/apk/base.apk" "$BUILD/apk/unsigned.apk" "$BUILD/apk/dex/classes.dex" \
-  "$SDL2_PREFIX/lib/libSDL2.so" "$BUILD/engine/libmain.so" "$ABI" <<'PY'
+  "$SDL2_PREFIX/lib/libSDL2.so" "$BUILD/engine/libmain.so" "$ABI" "$ANDROID_DIR/../assets/touch_icons.tga" <<'PY'
 import sys, zipfile
-base, out, dex, sdl, main, abi = sys.argv[1:]
+base, out, dex, sdl, main, abi, touch_icons = sys.argv[1:]
 with zipfile.ZipFile(base) as z, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as w:
     for item in z.infolist():
         w.writestr(item, z.read(item))
     w.write(dex, "classes.dex")
     w.write(sdl, f"lib/{abi}/libSDL2.so")
     w.write(main, f"lib/{abi}/libmain.so")
+    w.write(touch_icons, "assets/touch_icons.tga")
 PY
 "$BT/zipalign" -f 4 "$BUILD/apk/unsigned.apk" "$BUILD/apk/aligned.apk"
 KS="${KEYSTORE:-$BUILD/debug.keystore}"

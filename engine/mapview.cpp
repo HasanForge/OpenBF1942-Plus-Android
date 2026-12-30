@@ -38,6 +38,7 @@
 #include "sound.h"
 #include "spawnscreen.h"
 #include "terrain.h"
+#include "touch.h"
 #include "vfs.h"
 
 using namespace obf;
@@ -515,7 +516,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                      "usage: obf_mapview <BF1942_DIR> <mod> --menu [--path layer screen]... [--profiles settings_dir] [--shot out.ppm [--click x y]... [--type text] [--menu-time s]] [--gles]   the original front end (esc: quit; in a game: pause it behind this menu, and back; profiles from <mod>/Settings, written there);\n"
                      "  a skirmish started there plays as <level> --play <team> --mode singleplayeraxis|singleplayerallied --skirmish ... (with --shot, the game's shot)\n"
                      "       obf_mapview <BF1942_DIR> <mod> --connect a.b.c.d:port [--name s] [--team 1|2] [--password p] [--kit 0-4] [--shot out.ppm [--sim s]] [--gles]   play on an obf_server\n"
-                     "       obf_mapview <BF1942_DIR> <mod> <level> [--shot out.ppm] [--cam x y z yaw pitch] [--mode conquest|ctf|tdm|coop|objectivemode|singleplayeraxis|singleplayerallied] [--skirmish skill ratio lives bots%%] [--score-limit n] [--time-limit min] [--maplist file] [--rounds n] [--soldier <template>] [--drive <vehicle>] [--play <team 1|2 or soldier>] [--kit 0-4] [--friendly-fire pct] [--max-players n] [--sim s] [--fire-ahead] [--collision] [--no-objects] [--gles]\n"
+                     "       obf_mapview <BF1942_DIR> <mod> <level> [--shot out.ppm] [--cam x y z yaw pitch] [--mode conquest|ctf|tdm|coop|objectivemode|singleplayeraxis|singleplayerallied] [--skirmish skill ratio lives bots%%] [--score-limit n] [--time-limit min] [--maplist file] [--rounds n] [--soldier <template>] [--drive <vehicle>] [--play <team 1|2 or soldier>] [--kit 0-4] [--friendly-fire pct] [--max-players n] [--sim s] [--fire-ahead] [--collision] [--no-objects] [--gles] [--touch]\n"
                      "  right mouse: look, WASD/QE: move (or drive), shift: fast, C: collision meshes (driving: first / third person), esc: quit\n"
                      "  aircraft: W/S throttle (held), arrows or the mouse pitch (up = nose down) and roll, A/D rudder; the mouse aims turrets (right button held; with --play always)\n"
                      "  --shot with --drive: settles 2 s, drives 4 s (last 2 s steering right), prints the track;\n"
@@ -530,7 +531,8 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                      "  --skirmish: the skirmish screen's AI skill, bot ratio and lives (1 easy - 4 impossible) and percentage of bots (50-400)\n"
                      "  --friendly-fire: percent of damage dealt to your own team (game.server*FriendlyFire*; default 100)\n"
                      "  --max-players: players including you, the rest bots, both teams alike (game.serverMaxPlayers; 2-64, default 32)\n"
-                     "  --rounds: rounds on each level before the next (game.serverNumberOfRounds; default 1, -1 the same level forever)\n");
+                     "  --rounds: rounds on each level before the next (game.serverNumberOfRounds; default 1, -1 the same level forever)\n"
+                     "  --touch: the Android touch controls on a desktop screen: the mouse is one finger (keyboard still works)\n");
         return 2;
     }
     std::string shot;
@@ -538,6 +540,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     bool objects = true, show_collision = false;
     std::string mode = "conquest", soldier, drive, play;
     bool gles = false;       // --gles: OpenGL ES 3.0 instead of desktop GL 3.3
+    bool touch_opt = false;  // --touch: the Android touch controls on a desktop screen, the mouse as one finger
     bool look_demo = false;  // --shot vehicle demo: keep the gun straight ahead (--fire-ahead)
     int kit = 1;             // --kit: 0 scout, 1 assault, 2 anti-tank, 3 medic, 4 engineer
     int skirmish[4] = {};    // --skirmish: skill, ratio, lives, percentage of bots
@@ -563,6 +566,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
 #endif
             gles = true;
         }
+        else if (!std::strcmp(argv[i], "--touch")) touch_opt = true;
         else if (!std::strcmp(argv[i], "--kit") && i + 1 < argc) kit = std::clamp(std::atoi(argv[++i]), 0, 4);
         else if (!std::strcmp(argv[i], "--score-limit") && i + 1 < argc) score_limit = std::max(0, std::atoi(argv[++i]));
         else if ((!std::strcmp(argv[i], "--maplist") || !std::strcmp(argv[i], "--rounds")) && i + 1 < argc) rotate = true, ++i;
@@ -631,6 +635,36 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     SDL_SetMainReady();
     const bool wslg = std::getenv("WSL_DISTRO_NAME") != nullptr;  // running inside WSL, so input comes through WSLg
     if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+#ifdef __ANDROID__
+    constexpr bool kAndroid = true;
+#else
+    constexpr bool kAndroid = false;
+#endif
+    // Touch controls: the on-screen buttons always on Android, and on a desktop screen with --touch (the mouse is then
+    // one finger, to try them). TouchInput::holds() feeds their ControlMap inputs into the game's input.
+    const bool touch_ui = kAndroid || touch_opt, touch_mouse = touch_opt && !kAndroid;
+    // Their icons: assets/touch_icons.tga, a 4 x 4 sheet of white icons. On Android it is in the APK's assets (SDL reads
+    // them); on desktop it is a file of the source tree.
+    bool touch_icons = false;
+    if (touch_ui) {
+        std::vector<uint8_t> tga;
+#ifdef __ANDROID__
+        if (SDL_RWops* rw = SDL_RWFromFile("touch_icons.tga", "rb")) {
+            uint8_t chunk[16384];
+            for (size_t n; (n = SDL_RWread(rw, chunk, 1, sizeof chunk)) > 0;) tga.insert(tga.end(), chunk, chunk + n);
+            SDL_RWclose(rw);
+        }
+#else
+        for (const char* p : {"assets/touch_icons.tga", "../assets/touch_icons.tga", "../../assets/touch_icons.tga"}) {
+            std::ifstream f(p, std::ios::binary);
+            if (!f) continue;
+            tga.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+            break;
+        }
+#endif
+        if (!tga.empty()) vfs.add(std::string(kTouchTexture) + ".tga", std::move(tga)), touch_icons = true;
+        else std::printf("touch: assets/touch_icons.tga not found; buttons without icons\n");
+    }
     Uint32 start = SDL_GetTicks();  // the game's times count from here, pauses left out
     // Sound: the game adds voices, SDL's audio thread mixes them; without a device the game runs silent.
     Sounds sounds(vfs, con, 44100);  // the mixer locks its voice list itself; files load outside that lock
@@ -690,10 +724,11 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     Controls controls;  // the profile's ControlMap scripts; the mod's own, else bf1942's, else the defaults
     if (!controls.load(argv[1], argv[2]) && !controls.load(argv[1], "bf1942")) std::printf("controls: default keys\n");
     std::map<std::string, bool> was_held;  // inputs that act once per press
+    TouchInput touch;           // the screen's fingers (touch_ui): zones, stick, look drag
     float point_x = -1, point_y = -1;  // the mouse on the spawn screen, in its 800 x 600 layout
     bool show_scores = false;  // the scoreboard key is down
     bool clicked = false, fire_held = false;  // there: the button went down this frame; and is still down from there
-    bool running = true, look = false, grab = shot.empty() && !play.empty();
+    bool running = true, look = false, grab = shot.empty() && !play.empty() && !touch_ui;
     Uint64 last = SDL_GetPerformanceCounter();
     float mouse_dt = 0, mouse_sum[2] = {}, mouse_rate[2] = {};
     std::vector<float> projectiles;
@@ -715,6 +750,14 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         clicked = false;
         int ww = 1, wh = 1;
         SDL_GetWindowSize(win, &ww, &wh);
+        if (touch_ui) {
+            touch.resize(ww, wh);
+            if (game.spawn.open) touch.cancel();  // the spawn screen keeps the touch as a mouse pointer
+#ifdef __ANDROID__
+            // live play: fingers are not mouse clicks or pointer motion; the spawn screen and menus use that pointer
+            SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, game.spawn.open ? "1" : "0");
+#endif
+        }
         const auto point = [&](int x, int y) { point_x = static_cast<float>(x) * kMenuW / static_cast<float>(ww), point_y = static_cast<float>(y) * kMenuH / static_cast<float>(wh); };
         float mouse_x = 0, mouse_y = 0;  // this frame's look motion (turrets when driving)
         int wheel = 0;                   // this frame's turn: up +, down -
@@ -722,6 +765,17 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         Camera& cam = game.cam;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) running = false, closed = true;
+            if (touch_ui && (ev.type == SDL_FINGERDOWN || ev.type == SDL_FINGERMOTION || ev.type == SDL_FINGERUP)) {  // fingers, in window pixels
+                const float fx = ev.tfinger.x * static_cast<float>(ww), fy = ev.tfinger.y * static_cast<float>(wh);
+                if (ev.type == SDL_FINGERDOWN) touch.down(ev.tfinger.fingerId, fx, fy);
+                else if (ev.type == SDL_FINGERMOTION) touch.motion(ev.tfinger.fingerId, fx, fy);
+                else touch.up(ev.tfinger.fingerId);
+            }
+            if (touch_mouse) {  // --touch on desktop: the mouse is one finger
+                if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) touch.down(0, static_cast<float>(ev.button.x), static_cast<float>(ev.button.y));
+                else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) touch.up(0);
+                else if (ev.type == SDL_MOUSEMOTION) touch.motion(0, static_cast<float>(ev.motion.x), static_cast<float>(ev.motion.y));
+            }
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat) {
                 if (menu) pause = true;
                 else running = false;
@@ -733,7 +787,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10 && !ev.key.repeat && !play.empty()) grab = !grab;
             if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) grab = false;
             if (ev.type == SDL_MOUSEWHEEL) wheel += ev.wheel.y;
-            if (ev.type == SDL_MOUSEBUTTONDOWN && !play.empty() && shot.empty()) grab = true;
+            if (ev.type == SDL_MOUSEBUTTONDOWN && !play.empty() && shot.empty() && !touch_mouse) grab = true;
             if (game.spawn.open) {  // the mouse points
                 if (ev.type == SDL_MOUSEMOTION) point(ev.motion.x, ev.motion.y);
                 if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) point(ev.button.x, ev.button.y), clicked = true;
@@ -747,8 +801,22 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 if (play.empty()) cam.yaw += xrel * 0.004f, cam.pitch = std::clamp(cam.pitch - yrel * 0.004f, -1.5f, 1.5f);
             }
         }
+        if (touch_ui) {
+            if (touch.tap(TouchButton::Menu) && running) {  // the touch menu button: Esc's pause menu, or the spawn screen without one
+                if (menu) pause = true;
+                else if (opt.spawn_screen) game.spawn.open = !game.spawn.open;
+            }
+            if (!game.spawn.open) {  // a look drag turns the view as mouse motion does (turrets too)
+                float tx = 0, ty = 0;
+                touch.look(tx, ty);
+                mouse_x += tx, mouse_y += ty;
+            }
+        }
         if (pause && running) {  // the original's: a single player game stands still and silent behind its menu
             const Uint32 from = SDL_GetTicks();
+#ifdef __ANDROID__
+            if (touch_ui) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");  // the menu is used by touch as a mouse pointer
+#endif
             if (audio) SDL_PauseAudioDevice(audio, 1);
             const int r = run_menu(menu->argc, menu->argv, menu->sk, MenuAt::Paused);
             if (r != kResume) {  // given up, another skirmish chosen, or the program closed
@@ -756,6 +824,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 break;
             }
             window.take();
+            if (touch_ui) touch.cancel();
             actx.last = 0;
             if (audio) SDL_PauseAudioDevice(audio, 0);
             const Uint32 away = SDL_GetTicks() - from;
@@ -768,7 +837,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         last = now;
         const Uint8* k = SDL_GetKeyboardState(nullptr);
         if (live) {
-            Uint32 buttons = SDL_GetMouseState(nullptr, nullptr);
+            Uint32 buttons = touch_mouse ? 0 : SDL_GetMouseState(nullptr, nullptr);
             Controls::Down down = [&](const std::string& name) {
                 if (name.rfind("button_", 0) == 0) return (buttons & SDL_BUTTON(std::atoi(name.c_str() + 7) == 1 ? SDL_BUTTON_RIGHT : std::atoi(name.c_str() + 7) == 2 ? SDL_BUTTON_MIDDLE : SDL_BUTTON_LEFT)) != 0;
                 if (name.rfind("axis_2", 0) == 0) return name.back() == '+' ? wheel > 0 : wheel < 0;
@@ -782,8 +851,9 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 for (int i = 0; i < 2; ++i) mouse_rate[i] = mouse_sum[i] * 0.001f * controls.scale(map) / mouse_dt, mouse_sum[i] = 0;
                 mouse_dt = 0;
             }
+            auto touch_holds = [&](const std::string& input) { return touch_ui && touch.holds(input); };
             auto axis = [&](const char* input) { return std::clamp(controls.axis(map, input, down, mouse_rate), -1.0f, 1.0f); };
-            auto held = [&](const std::string& input) { return controls.held(map, input, down); };
+            auto held = [&](const std::string& input) { return controls.held(map, input, down) || touch_holds(input); };
             auto pressed = [&](const std::string& input) {  // once per press (c_CMNonRepetive)
                 bool h = held(input), was = was_held[input];
                 return was_held[input] = h, h && !was;
@@ -791,6 +861,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             GameInput in;
             in.throttle = in.forward = axis("c_pithrottle");
             in.yaw = in.right = axis("c_piyaw");
+            if (touch_ui) {  // the move stick adds to the keys
+                in.forward = in.throttle = std::clamp(in.forward + touch.move_y(), -1.0f, 1.0f);
+                in.right = in.yaw = std::clamp(in.right + touch.move_x(), -1.0f, 1.0f);
+            }
             in.pitch = axis("c_pipitch"), in.roll = axis("c_piroll");
             in.look_x = axis("c_pimouselookx"), in.look_y = axis("c_pimouselooky");  // mouse right / down = +
             if (!play.empty()) {  // view on foot: 0.004 rad per count at the default sensitivity (shortcut: ours, the original's degrees per count unread)
@@ -892,8 +966,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             }
             std::vector<HudQuad> quads = hud_layout(font, hud, W, H);
             quads.insert(quads.end(), panel.begin(), panel.end());
+            if (touch_ui && touch_icons && !game.spawn.open) touch_quads(touch_layout(W, H), touch, quads);
             renderer.hud(quads, W, H, font.texture);
         }
+        if (touch_ui) touch.end_frame();
         if (!shot.empty() && (!online || static_cast<float>(SDL_GetTicks() - began) >= sim_seconds * 1000)) {
             renderer.save_ppm(shot, W, H);
             running = false;

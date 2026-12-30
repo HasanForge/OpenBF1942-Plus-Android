@@ -40,6 +40,7 @@
 #include "replica.h"
 #include "terrain.h"
 #include "tm.h"
+#include "touch.h"
 #include "udp.h"
 #include "vfs.h"
 
@@ -554,6 +555,20 @@ int main() {
         Image gray{1, 1, {7, 7, 7, 255}};
         assert(!lightmap_palette(gray, {1, 2}) && gray.rgba[0] == 7);
         assert(lightmap_palette(gray, pal) && gray.rgba == (std::vector<uint8_t>{1, 2, 3, 255}));
+    }
+
+    // TGA type 10 / 11 (run-length): 2x2 RGBA with two reds in a run and green and blue raw; 2x1 gray in a run.
+    {
+        std::vector<uint8_t> tga = {0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 32, 0x28,
+                                    0x81, 0, 0, 255, 255, 1, 0, 255, 0, 255, 255, 0, 0, 255};
+        Image img = tga_decode(tga);
+        assert(img.w == 2 && img.h == 2);  // top-down as the descriptor says
+        assert(img.rgba == (std::vector<uint8_t>{255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255}));
+        tga.pop_back();
+        assert(throws([&] { tga_decode(tga); }));
+        std::vector<uint8_t> gray = {0, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 8, 0x20, 0x81, 200};
+        img = tga_decode(gray);
+        assert(img.w == 2 && img.h == 1 && img.rgba[0] == 200 && img.rgba[4] == 200 && img.rgba[3] == 200);  // r = g = b = a
     }
 
     // Physics: a 4-wheel car settles on its springs (Willys values 25 / 5), drives forward, steers right (+x).
@@ -2782,6 +2797,135 @@ int main() {
         profile_call("Profile/DeleteProfile", p, m, list);
         assert(!fs::exists(pr / "Some_Body") && fs::exists(pr / "New_One") && p.list.size() == 2 && list.rows.size() == 2);
         fs::remove_all(st.parent_path());
+    }
+    // Touch controls: the layout, multi-touch zones, the stick, look drag and the icon quads.
+    {
+        for (auto [w, h] : {std::pair{1280, 720}, std::pair{2340, 1080}, std::pair{2048, 1536}}) {  // 16:9, a phone, 4:3
+            const TouchLayout l = touch_layout(w, h);
+            const float fw = static_cast<float>(w), fh = static_cast<float>(h);
+            assert(l.move_zone.x == 0 && l.move_zone.y == 0 && l.move_zone.w == fw / 2 && l.move_zone.h == fh);
+            assert(l.look_zone.x == fw / 2 && l.look_zone.w == fw / 2 && l.look_zone.h == fh);
+            assert(l.stick_x > l.stick_r && l.stick_x < fw / 2 && l.stick_y > l.stick_r && l.stick_y < fh - l.stick_r);
+            for (int i = 0; i < kTouchCount; ++i) {
+                const TouchRect& a = l.button[static_cast<size_t>(i)];
+                if (i == static_cast<int>(TouchButton::Move) || i == static_cast<int>(TouchButton::Look)) {
+                    assert(a.w == 0 && a.h == 0);  // zones, not buttons
+                    continue;
+                }
+                assert(a.w == a.h && a.w >= 0.09f * fh && a.w <= 0.19f * fh);
+                assert(a.x >= 0 && a.y >= 0 && a.x + a.w <= fw && a.y + a.h <= fh);
+                for (int j = i + 1; j < kTouchCount; ++j) {
+                    const TouchRect& b = l.button[static_cast<size_t>(j)];
+                    if (b.w == 0) continue;
+                    assert(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);  // no overlap
+                }
+            }
+        }
+        const int w = 2340, h = 1080;
+        TouchInput t(w, h);
+        const TouchLayout l = t.layout();
+        const TouchRect fire = l.button[static_cast<int>(TouchButton::Fire)], crouch = l.button[static_cast<int>(TouchButton::Crouch)];
+        // Fire held, the stick on the left, a look drag on the right: all at once
+        t.down(1, fire.x + fire.w / 2, fire.y + fire.h / 2);
+        t.down(2, 0.2f * w, 0.7f * h);
+        t.down(3, 0.75f * w, 0.5f * h);
+        assert(t.held(TouchButton::Fire) && t.tap(TouchButton::Fire) && t.holds("c_pifire") && !t.holds("c_pialtfire"));
+        assert(!t.holds("c_picrouch") && t.fingers().size() == 3);
+        t.motion(2, 0.2f * w, 0.7f * h - l.stick_r);  // straight up: forward
+        assert(std::fabs(t.move_y() - 1.0f) < 1e-4f && std::fabs(t.move_x()) < 1e-4f);
+        t.motion(2, 0.2f * w + 4 * l.stick_r, 0.7f * h);  // far right: clamped
+        assert(std::fabs(t.move_x() - 1.0f) < 1e-4f && std::fabs(t.move_y()) < 1e-4f);
+        t.motion(3, 0.75f * w + 30, 0.5f * h + 12);
+        float dx = 0, dy = 0;
+        t.look(dx, dy);
+        assert(std::fabs(dx - 30) < 1e-4f && std::fabs(dy - 12) < 1e-4f);
+        t.end_frame();
+        t.look(dx, dy);
+        assert(dx == 0 && dy == 0 && t.held(TouchButton::Fire) && !t.tap(TouchButton::Fire));  // the drag was one frame's
+        // a finger keeps the zone it went down on: Fire slides over Crouch and the stick, and is still Fire
+        t.motion(1, crouch.x + 1, crouch.y + 1);
+        assert(t.held(TouchButton::Fire) && !t.held(TouchButton::Crouch));
+        t.up(1);
+        assert(!t.held(TouchButton::Fire) && !t.holds("c_pifire") && t.move_x() == 1.0f);
+        t.up(2), t.up(3);
+        assert(t.fingers().empty() && t.move_x() == 0 && t.move_y() == 0);
+        // a drag in the right half turns the view
+        t.down(4, 0.5f * w + 10, 0.5f * h);
+        t.motion(4, 0.5f * w + 40, 0.5f * h + 20);
+        t.look(dx, dy);
+        assert(std::fabs(dx - 30) < 1e-4f && std::fabs(dy - 20) < 1e-4f);
+        // a finger that starts in the gap between two buttons (left half, not on one) is on the stick only if it is in it:
+        // the left half above the buttons is the stick too, the cursor on nothing does nothing
+        t.up(4), t.end_frame();
+        t.down(5, 0.02f * w, 0.98f * h);  // bottom-left corner: the stick zone
+        t.motion(5, 0.02f * w, 0.98f * h - l.stick_r * 2);
+        assert(t.move_y() == 1.0f && !t.held(TouchButton::Fire));
+        t.up(5), t.end_frame();
+        // Switch: one pulse per tap (the game steps the weapon on every frame it is held)
+        const TouchRect sw = l.button[static_cast<int>(TouchButton::Switch)];
+        t.down(6, sw.x + 1, sw.y + 1);
+        assert(t.holds("c_pinextitem") && t.held(TouchButton::Switch));
+        t.end_frame();
+        assert(t.held(TouchButton::Switch) && !t.holds("c_pinextitem"));
+        t.up(6), t.end_frame();
+        t.down(6, sw.x + 1, sw.y + 1);
+        assert(t.holds("c_pinextitem"));
+        t.up(6), t.end_frame();
+        // Run: toggles slow walking, not held; cancel resets it
+        const TouchRect run = l.button[static_cast<int>(TouchButton::Run)];
+        t.down(7, run.x + 1, run.y + 1);
+        assert(t.walk() && t.holds("c_piwalk"));
+        t.up(7), t.end_frame();
+        assert(t.walk() && t.holds("c_piwalk"));
+        t.down(7, run.x + 1, run.y + 1);
+        assert(!t.walk() && !t.holds("c_piwalk"));
+        t.up(7);
+        t.cancel();
+        assert(t.fingers().empty() && !t.walk());
+        // every ControlMap input the touch drives goes with one button
+        TouchInput m(1280, 720);
+        const auto touch_at = [&](TouchButton b) {
+            const TouchRect r = m.layout().button[static_cast<size_t>(b)];
+            return std::pair{r.x + r.w / 2, r.y + r.h / 2};
+        };
+        const std::pair<const char*, TouchButton> maps[] = {
+            {"c_pifire", TouchButton::Fire}, {"c_pialtfire", TouchButton::Zoom}, {"c_picrouch", TouchButton::Crouch}, {"c_pilie", TouchButton::Lie},
+            {"c_piaction", TouchButton::Jump}, {"c_pireload", TouchButton::Reload}, {"c_piuse", TouchButton::Use}, {"c_pimap", TouchButton::Map},
+            {"c_pishowscoreboard", TouchButton::Scores}, {"c_gishowscoreboard", TouchButton::Scores}};
+        for (const auto& [input, b] : maps) {
+            const auto [x, y] = touch_at(b);
+            m.down(1, x, y);
+            assert(m.holds(input));
+            m.up(1), m.end_frame();
+            assert(!m.holds(input) && !m.held(b));
+        }
+        // the quads: a dark square and an icon per button (12), the stick's base and knob; icons inside their cells
+        std::vector<HudQuad> quads;
+        touch_quads(touch_layout(1280, 720), m, quads);
+        const int buttons = static_cast<int>(TouchButton::Menu) - static_cast<int>(TouchButton::Fire) + 1;
+        assert(buttons == 12 && quads.size() == static_cast<size_t>(3 + 2 * buttons));
+        int icons = 0;
+        for (const HudQuad& q : quads) {
+            assert(q.x >= 0 && q.y >= 0 && q.x + q.w <= 1280 + 1e-3f && q.y + q.h <= 720 + 1e-3f && q.w > 0 && q.h > 0);
+            if (q.u0 < 0) {  // solid backing
+                assert(q.tex.empty() && q.rgba[3] > 0);
+                continue;
+            }
+            ++icons;
+            assert(q.tex == kTouchTexture && q.u0 >= 0 && q.u1 <= 1.0001f && q.v0 >= 0 && q.v1 <= 1.0001f);
+            assert(std::fabs(q.u1 - q.u0 - 0.25f) < 1e-5f && std::fabs(q.v1 - q.v0 - 0.25f) < 1e-5f);  // one 256 px cell
+            const int cell = static_cast<int>(std::lround(q.u0 * 4 + q.v0 * 16));
+            assert(cell >= 0 && cell < static_cast<int>(TouchButton::Count));
+            assert(q.rgba[0] == 1 && q.rgba[1] == 1 && q.rgba[2] == 1 && q.rgba[3] > 0);
+        }
+        assert(icons == buttons + 2);  // the buttons, the stick's base and its knob
+        m.down(1, touch_at(TouchButton::Run).first, touch_at(TouchButton::Run).second);  // walking: the Run icon dims
+        quads.clear();
+        touch_quads(m.layout(), m, quads);
+        bool dim = false;
+        for (const HudQuad& q : quads)
+            if (q.tex == kTouchTexture && q.rgba[3] < 0.5f && std::fabs(q.u0 - 0.5f) < 1e-5f && std::fabs(q.v0 - 0.25f) < 1e-5f) dim = true;  // Run is cell 6: col 2, row 1
+        assert(dim);
     }
     std::puts("engine tests ok");
     return 0;

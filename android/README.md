@@ -2,12 +2,13 @@
 
 The game window on Android, built as an APK (`arm64-v8a`). It uses SDL2 and OpenGL ES 3.0
 (the same renderer as the desktop build's `--gles`). Version 0.4.0-android starts and plays on a
-phone. Touch controls are not there yet: this build plays with a keyboard, mouse or gamepad.
+phone. Version 0.5.0-android adds touch controls: the menu and the spawn screen take taps as a
+mouse pointer, and a game shows the buttons below. A keyboard, mouse or gamepad still works.
 
 ## Install and run
 
-1. Download the APK `OpenBF1942-Plus-v0.4.0-android.apk` from the release
-   [v0.4.0-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.4.0-android),
+1. Download the APK `OpenBF1942-Plus-v0.5.0-android.apk` from the release
+   [v0.5.0-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.0-android),
    or build it with `android/build.sh` (see below).
 2. Install it on the phone: `adb install OpenBF1942-Plus.apk`, or copy the APK to the phone
    and open it (allow "install unknown apps" for the file manager).
@@ -30,6 +31,30 @@ folder). The words in it are the usual command-line arguments of `obf_mapview`, 
 /sdcard/Android/data/com.openbf1942.plus/files/BF1942 bf1942 El_Alamein --play 1 --gles
 ```
 
+## Touch controls
+
+In a game (not in the menu or on the spawn screen) the screen shows these controls, drawn from the
+icon sheet `assets/touch_icons.tga`:
+
+| Where | Control | Action |
+|---|---|---|
+| Left half | move stick | Touch anywhere and drag: up / down moves forward / back, left / right steers. In a vehicle it is throttle and rudder. |
+| Right half, not on a button | look | Drag to turn the view. In a vehicle it aims the turret. |
+| Bottom right, large | fire | Hold to fire. |
+| Above fire | zoom | Hold to toggle the weapon's zoom; in a vehicle it is the alternate trigger. |
+| Left of fire | crouch | Hold to crouch. |
+| Below crouch | lie | Tap to lie down or get up. |
+| Above zoom | run | Tap to switch running and slow walking; the icon dims while walking. |
+| Above the stick | jump, reload, use, switch | Jump and reload: hold. Use: tap (get in or out of a vehicle). Switch: tap to show the weapon bar and step to the next weapon; then tap fire to take it. |
+| Top right | map, scores, menu | Map: tap to open or close the large map. Scores: hold to show the scoreboard. Menu: tap to open the pause menu (or the spawn screen when the game was started with `args.txt`). |
+
+A finger keeps the zone it went down on until it lifts, so a thumb can slide over the screen
+without pressing another button. In live play the fingers are not mouse clicks; the menu and the
+spawn screen keep working by taps, as before.
+
+On a desktop screen the same controls can be tried: `obf_mapview --touch` draws them and uses the
+mouse as one finger (keyboard still works).
+
 ## Build
 
 Needs: JDK 17, Android SDK with platform android-34 and build-tools 34.0.0, an NDK (r26 or
@@ -47,6 +72,7 @@ export SDL2_SRC=<SDL2-2.30.x source folder>
 The script builds SDL2 once into the android folder's `.sdl2` (or `SDL2_PREFIX`), then builds the engine
 (`libmain.so` from `engine/mapview.cpp` and the Jolt Physics dependency), then packages and signs
 the APK as `OpenBF1942-Plus.apk` in the android folder's `.build` folder. Set `BUILD_DIR` to build elsewhere.
+It also packs the touch icon sheet as `assets/touch_icons.tga` in the APK.
 
 A release whose tag ends in `-android` is published: `.github/workflows/android-release.yml` runs
 this script on GitHub and attaches the APK to the release. It signs with `debug.keystore` from this
@@ -60,6 +86,8 @@ over an older build. The key is the usual Android debug key, not a secret.
 | `AndroidManifest.xml` | package `com.openbf1942.plus`, OpenGL ES 3.0 required, landscape, fullscreen |
 | `java/com/openbf1942/plus/MainActivity.java` | SDL activity; reads `args.txt` for the engine's arguments |
 | `res/values/` | app name and fullscreen theme |
+| `assets/touch_icons.tga` | white icons of the touch buttons: a 4 x 4 sheet of 256 x 256 px cells, run-length TGA (cell order: move, look, fire, zoom / crouch, lie, run, jump / reload, use, switch, map / scores, menu, pause, empty) |
 | `build.sh` | builds SDL2, the engine, and the signed APK |
+| `../engine/touch.h`, `../engine/touch.cpp` | touch zones, multi-touch state, the ControlMap inputs they drive and the button quads |
 | `debug.keystore` | debug signing key (password `android`), shared so every build has the same signature |
 | `../engine/mapview.cpp` | `main()`: under `__ANDROID__` it fills in folder, mod, `--menu`, `--gles` when no arguments are given |

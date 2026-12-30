@@ -88,6 +88,29 @@ Image dds_decode(const std::vector<uint8_t>& d) {
 
 Image tga_decode(const std::vector<uint8_t>& d) {
     if (d.size() < 18) throw std::runtime_error("TGA: truncated header");
+    if (d[2] == 10 || d[2] == 11) {  // run-length encoded true-colour (24/32 bit) or gray (8 bit): unpack, then decode as plain
+        const size_t id = d[0], bpp = d[16] / 8, w = static_cast<size_t>(d[12] | d[13] << 8), h = static_cast<size_t>(d[14] | d[15] << 8);
+        if ((d[2] == 10 && (bpp != 3 && bpp != 4)) || (d[2] == 11 && bpp != 1)) throw std::runtime_error("TGA: only 8-bit gray or 24/32-bit run-length");
+        if (d.size() < 18 + id) throw std::runtime_error("TGA: truncated header");
+        std::vector<uint8_t> plain(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(18 + id)), raw;
+        raw.reserve(w * h * bpp);
+        for (size_t p = 18 + id; raw.size() < w * h * bpp;) {
+            if (p >= d.size()) throw std::runtime_error("TGA: truncated");
+            const uint8_t head = d[p++];
+            const size_t count = static_cast<size_t>(head & 0x7f) + 1, bytes = (head & 0x80 ? 1 : count) * bpp;
+            if (p + bytes > d.size()) throw std::runtime_error("TGA: truncated");
+            const auto from = d.begin() + static_cast<std::ptrdiff_t>(p), to = from + static_cast<std::ptrdiff_t>(bytes);
+            if (head & 0x80)
+                for (size_t i = 0; i < count; ++i) raw.insert(raw.end(), from, to);
+            else
+                raw.insert(raw.end(), from, to);
+            p += bytes;
+        }
+        raw.resize(w * h * bpp);  // a last run that passes the end of the image is cut
+        plain[2] = d[2] == 11 ? 3 : 2;
+        plain.insert(plain.end(), raw.begin(), raw.end());
+        return tga_decode(plain);
+    }
     Image img;
     img.w = d[12] | d[13] << 8;
     img.h = d[14] | d[15] << 8;

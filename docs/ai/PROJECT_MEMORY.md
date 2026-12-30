@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-30 — Touch controls (0.5.0-android)
+
+- `engine/touch.h` and `engine/touch.cpp` add the Android touch controls: a floating move stick on the left half, look drag on the right and 12 icon buttons; a finger keeps the zone it went down on until it lifts. `mapview.cpp` merges them into `GameInput` (Fire, Zoom, Crouch, Lie, Run toggle of slow walk, Jump, Reload, Use, Switch as a one-frame pulse, Map, Scores; the stick adds to forward/right; the drag adds to mouse motion; Menu opens the pause menu) and, in live play on Android, turns the touch-to-mouse pointer off (menus and the spawn screen keep it). Unit tested: layout at 16:9, a phone and 4:3, multi-touch zones, stick clamp, look drag, the quads.
+- Icons: `assets/touch_icons.tga` is the 4 x 4 white icon sheet made from the Gemini picture; `dds.cpp` now decodes run-length TGA (types 10 and 11), and `android/build.sh` packs the sheet into the APK's assets (SDL reads them). `--touch` shows the buttons on a desktop screen with the mouse as one finger.
+- Not yet checked on a phone: button sizes and places are a first guess; APK `0.5.0-android` (versionCode 2) is built and ready for the maintainer's test.
+
 ## 2026-12-30 — Android APK is a release asset; repository renamed OpenBF1942-Plus-Android
 
 - The APK left the tree: the GitHub release `v0.4.0-android` holds it as `OpenBF1942-Plus-v0.4.0-android.apk`. Publishing an Android release runs `.github/workflows/android-release.yml`, which builds the APK with `android/build.sh` and attaches it; `android/debug.keystore` keeps one signature, so updates install over older builds.
