@@ -433,7 +433,8 @@ Game::Game(const Vfs& vfs_, Con& con_, const Heightmap& hm_, const TerrainInfo& 
     if (!loadout.empty()) hand = loadout[0].first;
     spawn.kit = opt.kit;
     const bool choose = opt.spawn_screen && player >= 0 && !opt.client && player_life_ && drive_at < 0;
-    if (opt.client || choose)  // any kit's weapons may be wanted
+    const bool armory = opt.client || (opt.spawn_screen && player >= 0 && !opt.client && drive_at < 0);
+    if (armory)  // any kit's weapons may be wanted (the class key changes the kit while alive)
         for (const auto& [side, name] : kits)
             for (const std::string& w : kit_weapons(side.first, side.second))
                 for (auto* models : {&armory_, &own_armory_})
@@ -1021,6 +1022,21 @@ void Game::select(size_t i) {
 void Game::refill_loadout() {
     for (auto& [w, a] : loadout) a = Ammo::full(w);
     if (slot < loadout.size()) hand_ammo = loadout[slot].second;
+}
+
+// The class key: cycles the player's side's five kits. Alive on foot the new kit is equipped at once; dead or in a
+// vehicle it is the kit of the next spawn (the spawn screen shows it).
+void Game::next_class() {
+    if (player < 0) return;
+    spawn.kit = (spawn.kit + 1) % 5;
+    if (!player_dead && cur < 0) {
+        const std::vector<std::string> w = kit_weapons(team, spawn.kit);
+        bool have = !w.empty();
+        for (const std::string& name : w) have = have && own_armory_.count(lower(name)) != 0;
+        if (have) equip_player(spawn.kit);
+    }
+    menu_sound(2);
+    std::printf("class %d (%s)\n", spawn.kit, kit_word(spawn.kit, "setkitname").c_str());
 }
 
 void Game::equip_player(int kit) {
@@ -1795,6 +1811,7 @@ void Game::score_death(Tally& victim, int victim_team, const Killer* k) {
 
 void Game::player_dies(int tag, const Killer* k) {
     player_dead = true, player_died_at = game_time(), respawn_at = next_wave(game_time());
+    player_died_yaw = cam.yaw;  // the body keeps the facing it died with; the camera alone moves
     phys.character_position(player, player_died);  // the camera stays with the body
     phys.set_character_active(player, false);
     score_death(own_tally_, team, k);
@@ -3349,7 +3366,7 @@ void Game::pose() {
         // body stood in front of the eye
         const Seat* in_seat = gunner_view ? nullptr : shown_seat(cur, seat);
         Mat4 w = in_seat ? seated(cur, *in_seat)
-                 : cur >= 0 || fp || (player_dead && !player_life_) ? translate(0, -10000, 0) : translate(p[0], p[1], p[2]) * rotation_ypr(cam.yaw * 57.29578f, 0, 0);
+                 : cur >= 0 || fp || (player_dead && !player_life_) ? translate(0, -10000, 0) : translate(p[0], p[1], p[2]) * rotation_ypr((player_dead ? player_died_yaw : cam.yaw) * 57.29578f, 0, 0);
         std::vector<DrawItem> parts = build_object(con, vfs, soldier_tmpl, w, skipped, nullptr, hide_1p);
         for (size_t i = 0; i < parts.size() && i < sol_parts; ++i) scene[sol_first + i].world = parts[i].world;
         if (phys.character_on_ground(player) || cur >= 0) {  // in the air: keep the last state

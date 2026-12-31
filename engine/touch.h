@@ -11,9 +11,9 @@
 
 namespace obf {
 
-// The icons of the sheet, cell by cell (0-13); cell 14 is a pause symbol, cell 15 is empty. Move and Look are the
-// zones, not buttons: the stick icon is drawn for the stick and the eye icon is not drawn.
-enum class TouchButton { Move = 0, Look = 1, Fire = 2, Zoom = 3, Crouch = 4, Lie = 5, Run = 6, Jump = 7, Reload = 8, Use = 9, Switch = 10, Map = 11, Scores = 12, Menu = 13, Count = 14 };
+// The icons of the sheet, cell by cell (0-14); cell 15 is empty. Move and Look are the zones, not buttons: the stick
+// icon is drawn for the stick and the eye icon is not drawn.
+enum class TouchButton { Move = 0, Look = 1, Fire = 2, Zoom = 3, Crouch = 4, Lie = 5, Run = 6, Jump = 7, Reload = 8, Use = 9, Switch = 10, Map = 11, Scores = 12, Menu = 13, Class = 14, Count = 15 };
 inline constexpr int kTouchCount = static_cast<int>(TouchButton::Count);
 
 // The name of the icon sheet without extension, as HudQuad::tex and the Vfs know it.

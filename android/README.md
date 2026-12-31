@@ -9,12 +9,15 @@ screen size and stretched, items outside the view are not drawn, and hidden sold
 Version 0.5.2-android writes a log file for crash reports and falls back to full-size drawing if
 the phone's graphics driver refuses the smaller scene target or its shader. Version 0.5.3-android
 reads touches as fingers in the menus and on the spawn screen too, so fire, zoom and the settings
-screens always respond.
+screens always respond. Version 0.5.4-android makes the single player campaign play (START starts
+the campaign's levels in order, the next one after each round, victory or defeat), adds the Class
+touch button (the keyboard M key does the same) to change the team's class, and keeps the dead
+body facing the way it fell when you move the camera.
 
 ## Install and run
 
-1. Download the APK `OpenBF1942-Plus-v0.5.3-android.apk` from the release
-   [v0.5.3-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.3-android),
+1. Download the APK `OpenBF1942-Plus-v0.5.4-android.apk` from the release
+   [v0.5.4-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.4-android),
    or build it with `android/build.sh` (see below).
 2. Install it on the phone: `adb install OpenBF1942-Plus.apk`, or copy the APK to the phone
    and open it (allow "install unknown apps" for the file manager).
@@ -52,7 +55,7 @@ icon sheet `assets/touch_icons.tga`:
 | Below crouch | lie | Tap to lie down or get up. |
 | Above zoom | run | Tap to switch running and slow walking; the icon dims while walking. |
 | Above the stick | jump, reload, use, switch | Jump and reload: hold. Use: tap (get in or out of a vehicle). Switch: tap to show the weapon bar and step to the next weapon; then tap fire to take it. |
-| Top right | map, scores, menu | Map: tap to open or close the large map. Scores: hold to show the scoreboard. Menu: tap to open the pause menu (or the spawn screen when the game was started with `args.txt`). |
+| Top right | map, scores, menu, class | Map: tap to open or close the large map. Scores: hold to show the scoreboard. Menu: tap to open the pause menu (or the spawn screen when the game was started with `args.txt`). Class (helmet icon): tap to change your class (the keyboard M key does the same). |
 
 A finger keeps the zone it went down on until it lifts, so a thumb can slide over the screen
 without pressing another button. The engine never makes mouse clicks from a finger on Android:
@@ -107,7 +110,7 @@ over an older build. The key is the usual Android debug key, not a secret.
 | `AndroidManifest.xml` | package `com.openbf1942.plus`, OpenGL ES 3.0 required, landscape, fullscreen |
 | `java/com/openbf1942/plus/MainActivity.java` | SDL activity; reads `args.txt` for the engine's arguments |
 | `res/values/` | app name and fullscreen theme |
-| `assets/touch_icons.tga` | white icons of the touch buttons: a 4 x 4 sheet of 256 x 256 px cells, run-length TGA (cell order: move, look, fire, zoom / crouch, lie, run, jump / reload, use, switch, map / scores, menu, pause, empty) |
+| `assets/touch_icons.tga` | white icons of the touch buttons: a 4 x 4 sheet of 256 x 256 px cells, run-length TGA (cell order: move, look, fire, zoom / crouch, lie, run, jump / reload, use, switch, map / scores, menu, class, empty) |
 | `build.sh` | builds SDL2, the engine, and the signed APK |
 | `../engine/touch.h`, `../engine/touch.cpp` | touch zones, multi-touch state, the ControlMap inputs they drive and the button quads |
 | `debug.keystore` | debug signing key (password `android`), shared so every build has the same signature |

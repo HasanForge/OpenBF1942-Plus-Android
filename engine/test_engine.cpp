@@ -2907,11 +2907,11 @@ int main() {
             m.up(1), m.end_frame();
             assert(!m.holds(input) && !m.held(b));
         }
-        // the quads: a dark square and an icon per button (12), the stick's base and knob; icons inside their cells
+        // the quads: a dark square and an icon per button (13), the stick's base and knob; icons inside their cells
         std::vector<HudQuad> quads;
         touch_quads(touch_layout(1280, 720), m, quads);
-        const int buttons = static_cast<int>(TouchButton::Menu) - static_cast<int>(TouchButton::Fire) + 1;
-        assert(buttons == 12 && quads.size() == static_cast<size_t>(3 + 2 * buttons));
+        const int buttons = static_cast<int>(TouchButton::Class) - static_cast<int>(TouchButton::Fire) + 1;
+        assert(buttons == 13 && quads.size() == static_cast<size_t>(3 + 2 * buttons));
         int icons = 0;
         for (const HudQuad& q : quads) {
             assert(q.x >= 0 && q.y >= 0 && q.x + q.w <= 1280 + 1e-3f && q.y + q.h <= 720 + 1e-3f && q.w > 0 && q.h > 0);

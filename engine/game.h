@@ -282,6 +282,7 @@ public:
     void show(const Shown& s);
     int riding() const { return cur; }                   // the player's vehicle, an index as in vehicle_states(); -1 on foot
     bool dead() const { return player_dead; }
+    void next_class();  // the M key and the touch Class button: the next of the five classes (0 scout .. 4 engineer)
     // The spawn screen (GameOptions::spawn_screen): what the player chose. Kept from one life to the next, as the original's.
     struct Spawn {
         bool open = false;           // on the screen: when dead, or asked for
@@ -751,7 +752,7 @@ private:
     void set_off(int owner);  // the packs of a person (bot index) or of the player (-1)
     float hand_next = 0, player_hp = 30, respawn_at = -1, now = 0;
     bool player_dead = false;
-    float player_died_at = 0, player_died[3] = {};  // when and where, for the camera and the body
+    float player_died_at = 0, player_died[3] = {}, player_died_yaw = 0;  // when, where and facing, for the camera and the body
     std::vector<std::pair<float, HudInfo::FeedLine>> feed;  // (game time, line): kills, captures, destroyed vehicles
     std::map<int, Killer> killers_;  // shot id -> who fired it
     std::map<int, std::pair<std::vector<std::string>, std::vector<std::string>>> names_;  // team -> first, second names

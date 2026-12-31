@@ -196,11 +196,16 @@ enum class MenuAt { Start, Back, Paused };  // the program's start, after a game
 // loads, with the game calls behind that screen. shortcut: the original's own filter (flags of its level list) is unread.
 struct Skirmish {
     std::vector<std::string> levels;  // folder names, the list's rows in order
-    std::string start;                // the level StartSkirmish chose
+    std::string start;                // the level StartSkirmish or StartCampaign chose
     std::string team = "1";           // Campaign/Team when it was chosen (1 axis, 2 allies, as the menu's team list)
     std::array<std::string, 4> settings;  // the sliders then: AI skill, bot ratio, lives (1-4), percentage of bots
     std::string profile;              // whose settings the screen shows
     bool loaded = false;
+    // The campaign (single player): its levels from bf1942/game/CampaignMapList.con, played in order with the
+    // level's single player scripts (--mode coop) until the last; then back to the menu.
+    std::vector<std::string> campaign_levels;
+    int campaign_at = 0;              // the level played now or next
+    bool campaign = false;            // sk.start is a campaign level
 };
 
 void skirmish_levels(const Vfs& vfs, Skirmish& sk, MenuInput::List& list) {
@@ -229,6 +234,7 @@ bool skirmish_call(const std::string& call, Skirmish& sk, MenuInput::List& list,
             return true;
         }
         sk.start = sk.levels[static_cast<size_t>(list.selected)];
+        sk.campaign = false;
         if (const MemeObject* t = meme.named("Campaign/Team")) sk.team = t->num("value") == 2 ? "2" : "1";
         const char* from[] = {"Skirmish/SkirmishAiSkill", "Skirmish/SkirmishBotRatio", "Skirmish/SkirmishNrOfLives", "Options/General/SkirmishPercentageOfBots"};
         for (size_t i = 0; i < 4; ++i)
@@ -245,10 +251,84 @@ bool skirmish_call(const std::string& call, Skirmish& sk, MenuInput::List& list,
     return true;
 }
 
-// --menu: the original front end from menu/Battlefield (C4: drawn, buttons switch screens; the skirmish screen's
-// calls are run, the other game calls printed). A started skirmish leaves its level, team and settings in sk.
+// The campaign's levels: Game.addLevel <level> lines of bf1942/game/CampaignMapList.con (read from a mod's copy of
+// the file; retail not checked here), in order, those that have the co-op scripts a single player campaign runs.
+void campaign_load(const Vfs& vfs, Skirmish& sk) {
+    sk.campaign_levels.clear();
+    const std::string path = "bf1942/game/campaignmaplist.con";
+    if (!vfs.has(path)) return;
+    std::istringstream in(text(vfs, path));
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream ws(line);
+        std::string cmd, level;
+        if (!(ws >> cmd >> level) || lower(cmd) != "game.addlevel") continue;
+        if (!vfs.has("bf1942/levels/" + lower(level) + "/gametypes/coop.con")) continue;
+        sk.campaign_levels.push_back(level);
+    }
+}
+
+void campaign_fill(const Vfs& vfs, Skirmish& sk, MenuInput::List& list) {
+    campaign_load(vfs, sk);
+    list.rows.clear(), list.looks.clear();
+    for (std::string n : sk.campaign_levels) {
+        std::replace(n.begin(), n.end(), '_', ' ');
+        list.rows.push_back(n);
+    }
+    list.selected = list.rows.empty() ? -1 : std::clamp(sk.campaign_at, 0, static_cast<int>(list.rows.size()) - 1);
+    list.first = std::max(0, list.selected);  // menu_layout clamps it
+}
+
+// A game call of the campaign screen (menu/CampaignMenu); false for the others.
+bool campaign_call(const std::string& call, Skirmish& sk, MenuInput::List& list, MenuInput::List& stats, const Meme& meme, const Vfs& vfs) {
+    auto num = [&](const char* name, int none) {
+        const MemeObject* o = meme.named(name);
+        return o ? static_cast<int>(o->num("value")) : none;
+    };
+    if (call == "Campaign/ScrollUpCampaignLevelsList") --list.first;  // menu_layout clamps it
+    else if (call == "Campaign/ScrollDownCampaignLevelsList") ++list.first;
+    else if (call == "Campaign/ScrollUpCampaignStatisticsList") --stats.first;
+    else if (call == "Campaign/ScrollDownCampaignStatisticsList") ++stats.first;
+    else if (call == "Campaign/InitCampaign") {
+        campaign_fill(vfs, sk, list);
+        if (MemeObject* v = meme.named("Campaign/DisableContinueCampaign"))
+            v->fields["value"].num = sk.campaign_at > 0 && sk.campaign_at < static_cast<int>(sk.campaign_levels.size()) ? 0 : 1;
+    } else if (call == "Campaign/SelectCampaign") {
+        sk.team = num("Campaign/Team", 1) == 2 ? "2" : "1";
+    } else if (call == "Campaign/SelectCampaignLevel") {
+        // the listbox keeps the clicked row
+    } else if (call == "Campaign/NewCampaign") {
+        sk.campaign_at = 0;
+        if (!list.rows.empty()) list.first = list.selected = 0;
+        if (MemeObject* v = meme.named("Campaign/DisableContinueCampaign")) v->fields["value"].num = 1;
+    } else if (call == "Campaign/ContinueCampaign") {
+        if (!list.rows.empty()) list.first = list.selected = std::clamp(sk.campaign_at, 0, static_cast<int>(list.rows.size()) - 1);
+    } else if (call == "Campaign/StartCampaign") {
+        if (sk.campaign_levels.empty()) {
+            std::printf("menu: campaign: no level to play (bf1942/game/CampaignMapList.con missing or empty)\n");
+            return true;
+        }
+        int sel = list.selected;
+        if (sel < 0 || sel >= static_cast<int>(sk.campaign_levels.size())) sel = std::clamp(sk.campaign_at, 0, static_cast<int>(sk.campaign_levels.size()) - 1);
+        MemeObject* game = meme.named("Join/Disconnect/ShowDisconnect");
+        MemeObject* sure = meme.named("Skirmish/ShowSkirmishDisconnectConfirm");
+        if (game && sure && game->num("value") != 0 && sure->num("value") != 2) {  // over a game: ask; yes sets 2 and calls again
+            sure->fields["value"].num = 1;
+            return true;
+        }
+        sk.campaign = true, sk.campaign_at = sel, sk.start = sk.campaign_levels[static_cast<size_t>(sel)];
+        sk.team = num("Campaign/Team", 1) == 2 ? "2" : "1";
+        const char* from[] = {"Campaign/CampaignAiSkill", "Campaign/CampaignBotRatio", "Campaign/CampaignNrOfLives", "Options/General/CampaignPercentageOfBots"};
+        const int none[] = {2, 2, 2, 50};
+        for (size_t i = 0; i < 4; ++i) sk.settings[i] = std::to_string(num(from[i], none[i]));
+        std::printf("menu: campaign on %s, team %s\n", sk.start.c_str(), sk.team.c_str());
+    } else return false;
+    return true;
+}
+
+// --menu: the original front end from menu/Battlefield (C4: drawn, buttons switch screens; the skirmish and campaign
+// screens' calls are run, the other game calls printed). A started game leaves its level, team and settings in sk.
 int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
-    sk = {};
+    sk.start.clear(), sk.levels.clear(), sk.loaded = false, sk.profile.clear(), sk.team = "1";  // the campaign's progress stays
     int result = 0;
     std::string shot;
     std::vector<std::array<float, 2>> clicks;  // --click x y (repeatable): with --shot, clicks there (menu units) at 4 s, 5 s, ...
@@ -295,7 +375,10 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
     const std::map<std::string, std::string> words = all_words(argv[1], argv[2]);
     in.words = &words;
     MenuInput::List& levels = in.lists["Skirmish/SkirmishLevelsList"];
+    MenuInput::List& camp_levels = in.lists["Campaign/CampaignLevelsList"];
+    MenuInput::List& camp_stats = in.lists["Campaign/CampaignStatisticsList"];
     skirmish_levels(vfs, sk, levels);
+    campaign_load(vfs, sk);
     // the profiles, read at the start as the original's MenuManager::initProfile does; unverified: which mod's
     // Settings a mod without Profile.con uses (bf1942's here)
     if (profiles.settings.empty()) {
@@ -415,6 +498,17 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
         }
         if (MemeObject* v = meme.named("Skirmish/SkirmishMap"); v && levels.selected >= 0 && levels.selected < static_cast<int>(sk.levels.size()))
             v->fields["value"].str = "../bf1942/levels/" + sk.levels[static_cast<size_t>(levels.selected)] + "/menu/thumbnail.tga";  // Level::getThumbnail
+        if (MemeObject* v = meme.named("Campaign/CampaignMap"); v && !sk.campaign_levels.empty()) {
+            int i = camp_levels.selected;
+            if (i < 0 || i >= static_cast<int>(sk.campaign_levels.size())) i = std::clamp(sk.campaign_at, 0, static_cast<int>(sk.campaign_levels.size()) - 1);
+            v->fields["value"].str = "../bf1942/levels/" + sk.campaign_levels[static_cast<size_t>(i)] + "/menu/thumbnail.tga";
+        }
+        if (MemeObject* v = meme.named("Campaign/CampaignOverallDifficulty")) {  // as the skirmish screen's overall difficulty
+            double sum = 0;
+            for (const char* n : {"Campaign/CampaignAiSkill", "Campaign/CampaignBotRatio", "Campaign/CampaignNrOfLives"})
+                if (const MemeObject* o = meme.named(n)) sum += o->num("value");
+            v->fields["value"].num = std::floor(sum / 3 * 25);
+        }
         if (!shot.empty() && typing.count(frame)) in.typed = typing[frame];
         SDL_GL_GetDrawableSize(win, &W, &H);
         renderer.clear(W, H);
@@ -423,6 +517,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
             if (c == "Exit/Exit") running = 0;
             else if (c == "Join/Disconnect/Disconnect") running = 0, result = kLeave;
             else if (skirmish_call(c, sk, levels, meme, profiles)) running = running && sk.start.empty();
+            else if (campaign_call(c, sk, camp_levels, camp_stats, meme, vfs)) running = running && sk.start.empty();
             else if (profile_call(c, profiles, meme, profile_list)) {
             } else if (c == "PostShowEvent") {
                 if (const MemeObject* v = meme.named("IsMainMenu"); post_show == 0 && v && v->num("value") == 0) post_show = 2;
@@ -567,32 +662,42 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         for (bool again = false, shot = false;; again = true) {  // the menu, a game, and back to the menu
             if (sk.start.empty()) run_menu(argc, argv, sk, again ? MenuAt::Back : MenuAt::Start);
             if (sk.start.empty()) return 0;
-            // the game as these options start it (the menu's --shot and --gles carried over); --rounds 1: it ends, 10 s
-            // after the round
-            std::printf("menu: skirmish on %s, team %s\n", sk.start.c_str(), sk.team.c_str());
-            std::vector<std::string> args = {argv[0], argv[1], argv[2], sk.start, "--play", sk.team, "--mode", sk.team == "2" ? "singleplayerallied" : "singleplayeraxis",
-                                             "--skirmish", sk.settings[0], sk.settings[1], sk.settings[2], sk.settings[3], "--rounds", "1"};
-            for (int i = 4; i < argc; ++i)
-                if (!std::strcmp(argv[i], "--gles")) args.push_back(argv[i]);
-                else if (!std::strcmp(argv[i], "--shot") && i + 1 < argc) shot = true, args.insert(args.end(), {argv[i], argv[i + 1]});
-            std::vector<char*> a;
-            for (std::string& s : args) a.push_back(s.data());
-            sk.start.clear();  // the menu over the game may choose the next
-            int r;
-            try {
-                r = run(static_cast<int>(a.size()), a.data(), nullptr, &from);
-            } catch (const std::exception& e) {  // a level that does not load
-                if (shot) throw;
-                std::fprintf(stderr, "error: %s\n", e.what());
-                continue;
+            for (;;) {  // a campaign plays its levels one after another, after a victory or a defeat alike
+                // the game as these options start it (the menu's --shot and --gles carried over); --rounds 1: it ends, 10 s
+                // after the round
+                std::printf("menu: %s on %s, team %s\n", sk.campaign ? "campaign" : "skirmish", sk.start.c_str(), sk.team.c_str());
+                std::vector<std::string> args = {argv[0], argv[1], argv[2], sk.start, "--play", sk.team,
+                                                 "--mode", sk.campaign ? "coop" : sk.team == "2" ? "singleplayerallied" : "singleplayeraxis",
+                                                 "--skirmish", sk.settings[0], sk.settings[1], sk.settings[2], sk.settings[3], "--rounds", "1"};
+                for (int i = 4; i < argc; ++i)
+                    if (!std::strcmp(argv[i], "--gles")) args.push_back(argv[i]);
+                    else if (!std::strcmp(argv[i], "--shot") && i + 1 < argc) shot = true, args.insert(args.end(), {argv[i], argv[i + 1]});
+                std::vector<char*> a;
+                for (std::string& s : args) a.push_back(s.data());
+                sk.start.clear();  // the menu over the game may choose the next
+                int r;
+                try {
+                    r = run(static_cast<int>(a.size()), a.data(), nullptr, &from);
+                } catch (const std::exception& e) {  // a level that does not load
+                    if (shot) throw;
+                    std::fprintf(stderr, "error: %s\n", e.what());
+                    break;
+                }
+                if (shot || r == kClosed) return r;
+                if (sk.campaign && r == kNext && sk.campaign_at + 1 < static_cast<int>(sk.campaign_levels.size())) {
+                    sk.start = sk.campaign_levels[static_cast<size_t>(++sk.campaign_at)];
+                    continue;
+                }
+                if (sk.campaign && r == kNext) sk.campaign_at = 0, sk.campaign = false;  // the last level is done: back to the menu
+                break;
             }
-            if (shot || r == kClosed) return r;
         }
     }
     if (argc < 4) {
         std::fprintf(stderr,
                      "usage: obf_mapview <BF1942_DIR> <mod> --menu [--path layer screen]... [--profiles settings_dir] [--shot out.ppm [--click x y]... [--type text] [--menu-time s]] [--gles]   the original front end (esc: quit; in a game: pause it behind this menu, and back; profiles from <mod>/Settings, written there);\n"
-                     "  a skirmish started there plays as <level> --play <team> --mode singleplayeraxis|singleplayerallied --skirmish ... (with --shot, the game's shot)\n"
+                     "  a skirmish started there plays as <level> --play <team> --mode singleplayeraxis|singleplayerallied --skirmish ... (with --shot, the game's shot);\n"
+                     "  a campaign plays bf1942/game/CampaignMapList.con's levels in order with --mode coop, the next level 10 s after each round ends\n"
                      "       obf_mapview <BF1942_DIR> <mod> --connect a.b.c.d:port [--name s] [--team 1|2] [--password p] [--kit 0-4] [--shot out.ppm [--sim s]] [--gles]   play on an obf_server\n"
                      "       obf_mapview <BF1942_DIR> <mod> <level> [--shot out.ppm] [--cam x y z yaw pitch] [--mode conquest|ctf|tdm|coop|objectivemode|singleplayeraxis|singleplayerallied] [--skirmish skill ratio lives bots%%] [--score-limit n] [--time-limit min] [--maplist file] [--rounds n] [--soldier <template>] [--drive <vehicle>] [--play <team 1|2 or soldier>] [--kit 0-4] [--friendly-fire pct] [--max-players n] [--sim s] [--fire-ahead] [--collision] [--no-objects] [--gles] [--touch]\n"
                      "  right mouse: look, WASD/QE: move (or drive), shift: fast, C: collision meshes (driving: first / third person), esc: quit\n"
@@ -600,7 +705,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                      "  --shot with --drive: settles 2 s, drives 4 s (last 2 s steering right), prints the track;\n"
                      "  aircraft: 20 s take-off run, pulling up from 12 s to 16 s; the vehicle fires from 2 s (--fire-ahead: gun\n"
                      "  straight ahead, no steering)\n"
-                     "  --play: walk a soldier, once a spawn point and a kit (mouse or 1-5) are chosen and DONE pressed (Enter: that screen again, M: large map; with --shot at once, anywhere; keys from the profile's Settings/Controls.con, else these defaults: WASD, shift walks, space jumps, the mouse looks (F10 frees it), left mouse fires, R reloads, 1-9 weapons, the right mouse button zooms or, with explosive packs, takes the detonator (fire sets them off), left ctrl crouches, Z lies down, V first / third person, in a vehicle the cockpit or chase view), E gets into / out of the nearest vehicle, 1-8 change seat, F1-F7 radio menu then F1-F7 message\n"
+                     "  --play: walk a soldier, once a spawn point and a kit (mouse or 1-5) are chosen and DONE pressed (Enter: that screen again, M: next class, the touch Map button: large map; with --shot at once, anywhere; keys from the profile's Settings/Controls.con, else these defaults: WASD, shift walks, space jumps, the mouse looks (F10 frees it), left mouse fires, R reloads, 1-9 weapons, the right mouse button zooms or, with explosive packs, takes the detonator (fire sets them off), left ctrl crouches, Z lies down, V first / third person, in a vehicle the cockpit or chase view), E gets into / out of the nearest vehicle, 1-8 change seat, F1-F7 radio menu then F1-F7 message\n"
                      "  (parked vehicles are drivable with --play or --drive; --play with --drive starts in the nearest parked one of that kind, else a new one); with --shot: runs 2 s, gets into the nearest vehicle,\n"
                      "  drives 2 s, gets out, then reports how far the parked vehicles moved while settling, then plays --sim seconds\n"
                      "  (default 10) of conquest and prints flag changes and tickets\n"
@@ -969,7 +1074,11 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
                 if (pressed("c_piradio" + std::to_string(n + 1))) in.radio = n;
             in.wheel = held("c_pinextitem") ? 1 : held("c_piprevitem") ? -1 : 0;
             in.fire = held("c_pifire"), in.alt_fire = held("c_pialtfire");
-            if (pressed("c_pimap")) game.big_map = !game.big_map;
+            // M (the retail map key) changes the class; the touch Map button keeps the large map.
+            const bool class_key = controls.held(map, "c_pimap", down);
+            if (class_key && !std::exchange(was_held["key_m"], class_key)) game.next_class();
+            if (touch_ui && touch.tap(TouchButton::Map)) game.big_map = !game.big_map;
+            if (touch_ui && touch.tap(TouchButton::Class)) game.next_class();
             show_scores = held("c_pishowscoreboard") || controls.held("defaultgamecontrolmap", "c_gishowscoreboard", down);
             const bool menu_key = controls.held("defaultgamecontrolmap", "c_giingamemenu", down);
             if (menu_key && !std::exchange(was_held["c_giingamemenu"], menu_key) && opt.spawn_screen) game.spawn.open = !game.spawn.open;

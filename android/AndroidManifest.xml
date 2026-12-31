@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.openbf1942.plus"
-    android:versionCode="5"
-    android:versionName="0.5.3-android"
+    android:versionCode="6"
+    android:versionName="0.5.4-android"
     android:installLocation="auto">
 
     <!-- OpenGL ES 3.0: the engine's renderer needs it -->

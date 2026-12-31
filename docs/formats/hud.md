@@ -121,7 +121,7 @@ Under the minimap, a dark strip (621, 207.5; 173 × 10.5 units) holds one bar pe
 
 ## Spawn screen and large map
 
-The large map is the minimap's own node grown (Mac client `MenuMapNode::update`): 512 × 512 at (280, 30) of the 800 × 600 layout, where the small one is 175 × 175 at (620, 30), sliding between both at 1 − e^(−9 t) (ours switches at once). `c_PIMap` (M in the retail profiles) toggles it. On levels with `game.setActiveCombatArea` it covers that area, else the whole world. Its place on the map, the markers and the red hatching are the minimap's.
+The large map is the minimap's own node grown (Mac client `MenuMapNode::update`): 512 × 512 at (280, 30) of the 800 × 600 layout, where the small one is 175 × 175 at (620, 30), sliding between both at 1 − e^(−9 t) (ours switches at once). `c_PIMap` (M in the retail profiles) toggles it in the original; **ours** uses M (and the touch Class button) to change the class and toggles the large map with the touch Map button only. On levels with `game.setActiveCombatArea` it covers that area, else the whole world. Its place on the map, the markers and the red hatching are the minimap's.
 
 The kit panel, its flag and the buttons under the map are part of `menu/InGame`: the `TransformNode` around the `CullNode` whose data is `Kit/ShowKit` (0 hidden, else the player's side). The engine draws that subtree with the menu code ([meme.md](meme.md#drawing-the-menus-c-engine)) and sets its variables:
 
@@ -137,7 +137,7 @@ The kit panel, its flag and the buttons under the map are part of `menu/InGame`:
 
 A click on the map takes the side's active spawn group nearest to it, within 0.15 of the map's width (`MenuMapNode::onButtonPress`). Groups are drawn as rings 16 units across, the chosen one twice (`onPaint`); unverified: which two pictures, ours are `map_circle` and `map_dot`. The choice stays for later lives until the group is lost. While the screen is open the original hides the soldier's and vehicle's displays and the radio bar.
 
-`c_GIInGameMenu` (Enter) opens and closes it. Ours also opens it on death and at the start, where DONE is needed the first time and there is no wave to wait for; later the player comes back with the wave to whatever is chosen by then (all four unverified). Keys 1–5 choose the kit too (ours). Not done: changing sides, SUICIDE on a server.
+`c_GIInGameMenu` (Enter) opens and closes it. Ours also opens it on death and at the start, where DONE is needed the first time and there is no wave to wait for; later the player comes back with the wave to whatever is chosen by then (all four unverified). Keys 1–5 choose the kit too (ours). `next_class()` (M on the keyboard, or the touch Class button) goes to the next of the five kits: a living player on foot takes it at once (only when the team's kits are loaded, as on the spawn screen), a dead player or a driver takes it for the next spawn; the class's `setKitName` is printed in the log. Not done: changing sides, SUICIDE on a server.
 
 ## Scoreboard
 

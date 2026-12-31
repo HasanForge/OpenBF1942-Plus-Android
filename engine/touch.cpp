@@ -47,10 +47,11 @@ TouchLayout touch_layout(int w, int h) {
     place(TouchButton::Reload, 0.205f, 0.43f, 0.11f);
     place(TouchButton::Use, 0.335f, 0.43f, 0.11f);
     place(TouchButton::Switch, 0.465f, 0.43f, 0.11f);
-    // Top right: Map, Scores and Menu, the smallest, out of the thumbs' way.
+    // Top right: Map, Scores, Menu and Class, the smallest, out of the thumbs' way.
     place(TouchButton::Map, A - 0.075f, 0.09f, 0.10f);
     place(TouchButton::Scores, A - 0.19f, 0.09f, 0.10f);
     place(TouchButton::Menu, A - 0.305f, 0.09f, 0.10f);
+    place(TouchButton::Class, A - 0.42f, 0.09f, 0.10f);
     l.move_zone = {0, 0, 0.5f * W, H};
     l.look_zone = {0.5f * W, 0, 0.5f * W, H};
     l.stick_r = 0.13f * H;
@@ -172,7 +173,7 @@ void touch_quads(const TouchLayout& l, const TouchInput& t, std::vector<HudQuad>
     icon(l.stick_x, l.stick_y, base, static_cast<int>(TouchButton::Move), 0.35f);
     icon(l.stick_x + t.move_x() * r, l.stick_y - t.move_y() * r, r * 1.4f, static_cast<int>(TouchButton::Move), 0.9f);
     // The buttons: a dark square and the icon; lit while held, the Run icon dim while walking.
-    for (int i = static_cast<int>(TouchButton::Fire); i <= static_cast<int>(TouchButton::Menu); ++i) {
+    for (int i = static_cast<int>(TouchButton::Fire); i <= static_cast<int>(TouchButton::Class); ++i) {
         const TouchButton b = static_cast<TouchButton>(i);
         const TouchRect& q = l.button[static_cast<size_t>(i)];
         const bool on = t.held(b), slow = b == TouchButton::Run && t.walk();

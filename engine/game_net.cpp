@@ -522,7 +522,7 @@ void Game::show_player(const SoldierState& s, int veh, int at) {
     respawn_at = now + s.spawn_in, own_tally_ = s.tally, own_ping_ = s.ping, opt.player_name = s.name;
     if (s.dead) {
         if (player_dead) return;
-        player_dead = true, player_died_at = now, player_hp = 0, cur = -1;
+        player_dead = true, player_died_at = now, player_hp = 0, cur = -1, player_died_yaw = s.yaw / 57.29578f;
         std::copy(s.pos, s.pos + 3, player_died);
         voice(player, player_died, soldier_tmpl, -1, true);
         phys.set_character_active(player, false);
