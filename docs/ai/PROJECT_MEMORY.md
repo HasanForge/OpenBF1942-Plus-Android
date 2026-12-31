@@ -2,6 +2,12 @@
 
 Append-only. Newest first. At most 3 bullets per stage.
 
+## 2026-12-31 — Touch: no synthetic mouse; a lost finger-up heals (0.5.3-android)
+
+- The maintainer reported that firing and zooming sometimes stop working on the phone, and that the video settings cannot be changed. Cause (read from SDL2 2.30.10's source): the engine switched `SDL_HINT_TOUCH_MOUSE_EVENTS` per screen (on for the spawn screen and menus, off in play); a finger down across that switch left SDL's synthetic left mouse button down, so `c_pifire` was held every frame and the weapon-bar guard dropped fire and alt-fire (zoom) with it; after a round the hint stayed off, so the menu took no taps.
+- `mapview.cpp`: the hint is off on Android from the start; `run_menu` and the spawn screen read `SDL_FINGERDOWN` / `FINGERMOTION` / `FINGERUP` directly as the pointer, and fingers are cleared on focus loss and app background. `touch.cpp`: a down for a finger still in the list replaces it, so a lost up cannot block the id. `test_engine.cpp`: test for the replaced finger.
+- Checked: touch test and the new assert pass (standalone GCC harness for `touch.cpp`), and `mapview.cpp` passes GCC syntax check for desktop and `__ANDROID__`. Not checked here: the VM has no CMake, SDL2 or NDK, so `test_engine`, the APK and phone behavior were not run; CI builds the APK. Version 0.5.3-android, versionCode 5.
+
 ## 2026-12-30 — Android crash fallback and log file (0.5.2-android)
 
 - The maintainer reported a crash on the phone after 0.5.1-android. I could not reproduce it here; the offscreen target was still not run on a phone.

@@ -69,7 +69,8 @@ const TouchFinger* TouchInput::find(int64_t id) const {
 }
 
 void TouchInput::down(int64_t id, float x, float y) {
-    if (find(id)) return;  // a second down of a finger that is still on the screen: ignored
+    // A down for a finger still in the list is a new touch (its up was lost): the old one goes, so an id is never stuck.
+    fingers_.erase(std::remove_if(fingers_.begin(), fingers_.end(), [&](const TouchFinger& f) { return f.id == id; }), fingers_.end());
     TouchFinger f;
     f.id = id, f.x0 = f.x = x, f.y0 = f.y = y, f.zone = zone_of(layout_, x, y), f.fresh = true;
     fingers_.push_back(f);

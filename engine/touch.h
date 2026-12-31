@@ -50,7 +50,8 @@ public:
     void resize(int w, int h);
     const TouchLayout& layout() const { return layout_; }
 
-    // SDL_FINGERDOWN / SDL_FINGERMOTION / SDL_FINGERUP, converted to pixels of the resized screen.
+    // SDL_FINGERDOWN / SDL_FINGERMOTION / SDL_FINGERUP, converted to pixels of the resized screen. A down of a fingerprint
+    // that is already down replaces it (a lost up must not block the id).
     void down(int64_t id, float x, float y);
     void motion(int64_t id, float x, float y);
     void up(int64_t id);

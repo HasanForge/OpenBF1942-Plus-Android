@@ -7,12 +7,14 @@ mouse pointer, and a game shows the buttons below. A keyboard, mouse or gamepad 
 Version 0.5.1-android makes the game faster on phones: the 3D scene is drawn at 75 % of the
 screen size and stretched, items outside the view are not drawn, and hidden soldiers are not posed.
 Version 0.5.2-android writes a log file for crash reports and falls back to full-size drawing if
-the phone's graphics driver refuses the smaller scene target or its shader.
+the phone's graphics driver refuses the smaller scene target or its shader. Version 0.5.3-android
+reads touches as fingers in the menus and on the spawn screen too, so fire, zoom and the settings
+screens always respond.
 
 ## Install and run
 
-1. Download the APK `OpenBF1942-Plus-v0.5.2-android.apk` from the release
-   [v0.5.2-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.2-android),
+1. Download the APK `OpenBF1942-Plus-v0.5.3-android.apk` from the release
+   [v0.5.3-android](https://github.com/HasanForge/OpenBF1942-Plus-Android/releases/tag/v0.5.3-android),
    or build it with `android/build.sh` (see below).
 2. Install it on the phone: `adb install OpenBF1942-Plus.apk`, or copy the APK to the phone
    and open it (allow "install unknown apps" for the file manager).
@@ -53,8 +55,8 @@ icon sheet `assets/touch_icons.tga`:
 | Top right | map, scores, menu | Map: tap to open or close the large map. Scores: hold to show the scoreboard. Menu: tap to open the pause menu (or the spawn screen when the game was started with `args.txt`). |
 
 A finger keeps the zone it went down on until it lifts, so a thumb can slide over the screen
-without pressing another button. In live play the fingers are not mouse clicks; the menu and the
-spawn screen keep working by taps, as before.
+without pressing another button. The engine never makes mouse clicks from a finger on Android:
+the menu and the spawn screen read the finger itself as the pointer.
 
 On a desktop screen the same controls can be tried: `obf_mapview --touch` draws them and uses the
 mouse as one finger (keyboard still works).

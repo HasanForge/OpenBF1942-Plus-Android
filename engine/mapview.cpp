@@ -358,6 +358,7 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
     // keys of an edit box, as the menus' button indices (menu.h)
     const std::map<SDL_Keycode, int> edit_keys = {{SDLK_ESCAPE, 2}, {SDLK_LEFT, 5}, {SDLK_RIGHT, 7}, {SDLK_HOME, 9}, {SDLK_END, 10},
                                                   {SDLK_DELETE, 14}, {SDLK_BACKSPACE, 15}, {SDLK_RETURN, 18}, {SDLK_KP_ENTER, 18}};
+    std::vector<int64_t> fingers;  // fingers on the window: the first one is the pointer (a touch screen; a mouse still works)
     for (int frame = 0, running = 1; running; ++frame) {
         SDL_Event ev;
         in.click = false, in.typed.clear(), in.keys.clear();
@@ -389,10 +390,23 @@ int run_menu(int argc, char** argv, Skirmish& sk, MenuAt at) {
             if (ev.type == SDL_MOUSEMOTION)
                 in.mouse_x = static_cast<float>(ev.motion.x) * kMenuW / static_cast<float>(ww), in.mouse_y = static_cast<float>(ev.motion.y) * kMenuH / static_cast<float>(wh);
             if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) in.click = true;
+            // A finger is the pointer: no touch-to-mouse events, so a finger that is down when the screen changes cannot
+            // leave a mouse button stuck down.
+            if (ev.type == SDL_FINGERDOWN) {
+                if (fingers.empty()) in.mouse_x = ev.tfinger.x * kMenuW, in.mouse_y = ev.tfinger.y * kMenuH, in.click = true;
+                fingers.push_back(ev.tfinger.fingerId);
+            } else if (ev.type == SDL_FINGERMOTION) {
+                if (!fingers.empty() && fingers.front() == ev.tfinger.fingerId) in.mouse_x = ev.tfinger.x * kMenuW, in.mouse_y = ev.tfinger.y * kMenuH;
+            } else if (ev.type == SDL_FINGERUP) {
+                fingers.erase(std::remove(fingers.begin(), fingers.end(), ev.tfinger.fingerId), fingers.end());
+            }
+            if ((ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) ||
+                ev.type == SDL_APP_WILLENTERBACKGROUND || ev.type == SDL_APP_DIDENTERFOREGROUND)
+                fingers.clear();  // out of view: the lifts will not come
         }
         if (!shot.empty() && frame >= 40 && frame % 10 == 0 && static_cast<size_t>(frame / 10 - 4) < clicks.size())
             in.mouse_x = clicks[static_cast<size_t>(frame / 10 - 4)][0], in.mouse_y = clicks[static_cast<size_t>(frame / 10 - 4)][1], in.click = true;
-        in.down = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+        in.down = !fingers.empty() || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
         if (MemeObject* v = meme.named("Skirmish/SkirmishOverallDifficulty")) {  // the Mac client's SkirmishMenu::update
             double sum = 0;
             for (const char* n : {"Skirmish/SkirmishAiSkill", "Skirmish/SkirmishBotRatio", "Skirmish/SkirmishNrOfLives"})
@@ -544,6 +558,9 @@ struct FromMenu {
 };
 
 int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullptr) {
+#ifdef __ANDROID__
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");  // a finger is read as a finger: in the menus, on the spawn screen and in play
+#endif
     if (argc >= 4 && !std::strcmp(argv[3], "--menu")) {
         Skirmish sk;
         FromMenu from{argc, argv, sk};
@@ -708,7 +725,9 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
     constexpr bool kAndroid = false;
 #endif
     // Touch controls: the on-screen buttons always on Android, and on a desktop screen with --touch (the mouse is then
-    // one finger, to try them). TouchInput::holds() feeds their ControlMap inputs into the game's input.
+    // one finger, to try them). TouchInput::holds() feeds their ControlMap inputs into the game's input. On Android a
+    // finger is never a synthetic mouse (SDL_HINT_TOUCH_MOUSE_EVENTS is off): the menus and the spawn screen read
+    // SDL_FINGER events themselves.
     const bool touch_ui = kAndroid || touch_opt, touch_mouse = touch_opt && !kAndroid;
     // Their icons: assets/touch_icons.tga, a 4 x 4 sheet of white icons. On Android it is in the APK's assets (SDL reads
     // them); on desktop it is a file of the source tree.
@@ -820,11 +839,7 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         SDL_GetWindowSize(win, &ww, &wh);
         if (touch_ui) {
             touch.resize(ww, wh);
-            if (game.spawn.open) touch.cancel();  // the spawn screen keeps the touch as a mouse pointer
-#ifdef __ANDROID__
-            // live play: fingers are not mouse clicks or pointer motion; the spawn screen and menus use that pointer
-            SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, game.spawn.open ? "1" : "0");
-#endif
+            if (game.spawn.open) touch.cancel();  // the spawn screen takes the fingers as a pointer
         }
         const auto point = [&](int x, int y) { point_x = static_cast<float>(x) * kMenuW / static_cast<float>(ww), point_y = static_cast<float>(y) * kMenuH / static_cast<float>(wh); };
         float mouse_x = 0, mouse_y = 0;  // this frame's look motion (turrets when driving)
@@ -835,7 +850,10 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             if (ev.type == SDL_QUIT) running = false, closed = true;
             if (touch_ui && (ev.type == SDL_FINGERDOWN || ev.type == SDL_FINGERMOTION || ev.type == SDL_FINGERUP)) {  // fingers, in window pixels
                 const float fx = ev.tfinger.x * static_cast<float>(ww), fy = ev.tfinger.y * static_cast<float>(wh);
-                if (ev.type == SDL_FINGERDOWN) touch.down(ev.tfinger.fingerId, fx, fy);
+                if (game.spawn.open) {  // the spawn screen is a pointer screen: a finger is the mouse
+                    if (ev.type == SDL_FINGERDOWN) point(static_cast<int>(fx), static_cast<int>(fy)), clicked = true;
+                    else if (ev.type == SDL_FINGERMOTION) point(static_cast<int>(fx), static_cast<int>(fy));
+                } else if (ev.type == SDL_FINGERDOWN) touch.down(ev.tfinger.fingerId, fx, fy);
                 else if (ev.type == SDL_FINGERMOTION) touch.motion(ev.tfinger.fingerId, fx, fy);
                 else touch.up(ev.tfinger.fingerId);
             }
@@ -853,7 +871,11 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
             if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_RIGHT) look = true;
             if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_RIGHT) look = false;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10 && !ev.key.repeat && !play.empty()) grab = !grab;
-            if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) grab = false;
+            if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                grab = false;
+                if (touch_ui) touch.cancel();  // the lifts will not come while out of focus
+            }
+            if ((ev.type == SDL_APP_WILLENTERBACKGROUND || ev.type == SDL_APP_DIDENTERFOREGROUND) && touch_ui) touch.cancel();
             if (ev.type == SDL_MOUSEWHEEL) wheel += ev.wheel.y;
             if (ev.type == SDL_MOUSEBUTTONDOWN && !play.empty() && shot.empty() && !touch_mouse) grab = true;
             if (game.spawn.open) {  // the mouse points
@@ -882,9 +904,6 @@ int run(int argc, char** argv, Online* online = nullptr, FromMenu* menu = nullpt
         }
         if (pause && running) {  // the original's: a single player game stands still and silent behind its menu
             const Uint32 from = SDL_GetTicks();
-#ifdef __ANDROID__
-            if (touch_ui) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");  // the menu is used by touch as a mouse pointer
-#endif
             if (audio) SDL_PauseAudioDevice(audio, 1);
             const int r = run_menu(menu->argc, menu->argv, menu->sk, MenuAt::Paused);
             if (r != kResume) {  // given up, another skirmish chosen, or the program closed

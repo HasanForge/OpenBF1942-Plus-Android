@@ -2888,6 +2888,14 @@ int main() {
             const TouchRect r = m.layout().button[static_cast<size_t>(b)];
             return std::pair{r.x + r.w / 2, r.y + r.h / 2};
         };
+        // a down for a finger still in the list (its up was lost) is a new touch: it takes the new zone and does not block
+        {
+            m.down(1, touch_at(TouchButton::Fire).first, touch_at(TouchButton::Fire).second);
+            m.down(1, touch_at(TouchButton::Zoom).first, touch_at(TouchButton::Zoom).second);
+            assert(m.fingers().size() == 1 && m.holds("c_pialtfire") && !m.holds("c_pifire") && m.tap(TouchButton::Zoom));
+            m.up(1), m.end_frame();
+            assert(m.fingers().empty() && !m.holds("c_pialtfire"));
+        }
         const std::pair<const char*, TouchButton> maps[] = {
             {"c_pifire", TouchButton::Fire}, {"c_pialtfire", TouchButton::Zoom}, {"c_picrouch", TouchButton::Crouch}, {"c_pilie", TouchButton::Lie},
             {"c_piaction", TouchButton::Jump}, {"c_pireload", TouchButton::Reload}, {"c_piuse", TouchButton::Use}, {"c_pimap", TouchButton::Map},
